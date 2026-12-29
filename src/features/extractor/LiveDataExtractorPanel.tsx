@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import { Activity, Download, RotateCcw, Table2 } from 'lucide-react';
 import {
   binaryTypes,
   CustomExtractorEngine,
@@ -327,15 +326,21 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
 export function LiveDataExtractorPanel() {
   const engine = useBench((s) => s.runtime.extractor);
   const [editing, edit] = useState<ExtractorRule>();
+  const [editorOpen, setEditorOpen] = useState(true);
   const [, refresh] = useState(0);
   const redraw = () => refresh((n) => n + 1);
   useRefresh(100);
   const points = Array.from(engine.points.values());
   return (
     <section className="extractor pane">
-      <h2>
-        <Table2 />
-        测点监控
+      <div className="flat-bar">
+        <strong className="font-mono">测点监控表 ({points.length}/32)</strong>
+        <button
+          aria-expanded={editorOpen}
+          onClick={() => setEditorOpen(!editorOpen)}
+        >
+          {editorOpen ? '▲ 收起规则栏' : '▼ 新建/编辑规则'}
+        </button>
         <span className="spacer" />
         <button
           onClick={() => {
@@ -353,82 +358,78 @@ export function LiveDataExtractorPanel() {
             redraw();
           }}
         >
-          <RotateCcw />
           重置统计值
         </button>
         <button onClick={() => download('serialforge-monitor.csv', monitoringCsv(points))}>
-          <Download />
           导出解析数据 (.csv)
         </button>
-      </h2>
-      <div className="overflow-auto">
-        <div className="readouts">
-          {points.map(({ rule: r, stats: s }) => (
-            <article key={r.id} data-status={s.status}>
-              <h3>
-                <i />
-                {r.name}
-                <span className="spacer" />
-                {r.plotInScope && <Activity />}
-              </h3>
-              <div>
-                <b className="font-mono sf-num">{fmt(r, s.value)}</b> {r.unit}
-              </div>
-            </article>
-          ))}
-        </div>
-        <div className="monitor">
-          <table>
-            <thead>
-              <tr>
-                {[...names, '操作'].map((n) => (
-                  <th key={n}>{n}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {points.map(({ rule: r, stats: s }, i) => (
-                <tr key={r.id} data-status={s.status}>
-                  <td>{i + 1}</td>
-                  <td>{r.name}</td>
-                  <td title={summary(r)}>{summary(r)}</td>
-                  <td>
-                    <strong>{fmt(r, s.value)}</strong>
-                  </td>
-                  <td>{r.unit}</td>
-                  <td>{fmt(r, s.min)}</td>
-                  <td>{fmt(r, s.max)}</td>
-                  <td>{fmt(r, s.avg)}</td>
-                  <td>{s.count}</td>
-                  <td>
-                    <strong>{s.status}</strong>
-                  </td>
-                  <td>
-                    <button onClick={() => edit(r)}>编辑</button>
-                    <button
-                      onClick={() => {
-                        engine.points.get(r.id)?.reset();
-                        redraw();
-                      }}
-                    >
-                      清零
-                    </button>
-                    <button
-                      onClick={() => {
-                        engine.points.delete(r.id);
-                        saveExtractorRules(engine.rules());
-                        redraw();
-                        if (editing === r) edit(undefined);
-                      }}
-                    >
-                      删除
-                    </button>
-                  </td>
-                </tr>
+      </div>
+      <div className="monitor">
+        <table>
+          <thead>
+            <tr>
+              {[...names, '操作'].map((n) => (
+                <th key={n}>{n}</th>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </tr>
+          </thead>
+          <tbody>
+            {points.map(({ rule: r, stats: s }, i) => (
+              <tr key={r.id} data-status={s.status}>
+                <td>{i + 1}</td>
+                <td>
+                  <strong>{r.name}</strong>
+                  {r.plotInScope && <span className="scope-tag" title="已送入示波器">[波形]</span>}
+                </td>
+                <td className="font-mono text-muted">{summary(r)}</td>
+                <td className="val-cell">
+                  <strong>{fmt(r, s.value)}</strong>
+                </td>
+                <td>{r.unit || '—'}</td>
+                <td>{fmt(r, s.min)}</td>
+                <td>{fmt(r, s.max)}</td>
+                <td>{fmt(r, s.avg)}</td>
+                <td>{s.count}</td>
+                <td>
+                  <span className="status-cell">
+                    <i />
+                    <strong>{s.status}</strong>
+                  </span>
+                </td>
+                <td className="op-cell">
+                  <button
+                    onClick={() => {
+                      edit(r);
+                      setEditorOpen(true);
+                    }}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    onClick={() => {
+                      engine.points.get(r.id)?.reset();
+                      redraw();
+                    }}
+                  >
+                    清零
+                  </button>
+                  <button
+                    onClick={() => {
+                      engine.points.delete(r.id);
+                      saveExtractorRules(engine.rules());
+                      redraw();
+                      if (editing === r) edit(undefined);
+                    }}
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editorOpen && (
         <RuleEditor
           key={editing?.id ?? 'create'}
           editing={editing}
@@ -437,7 +438,7 @@ export function LiveDataExtractorPanel() {
             redraw();
           }}
         />
-      </div>
+      )}
     </section>
   );
 }

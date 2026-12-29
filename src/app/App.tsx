@@ -3,7 +3,7 @@ import {
   BindAttributeModal,
 } from '../features/protocol-playground/ProtocolPlaygroundModal';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Activity, Boxes, Cable, Terminal, X, Table2, Wrench, Rows2 } from 'lucide-react';
+import { X } from 'lucide-react';
 import { TopInstrumentBar } from '../features/connections/TopInstrumentBar';
 import { LeftRail } from '../features/connections/LeftRail';
 import { ThingModelPanel, PreviewBar } from '../features/thing-model/ThingModelPanel';
@@ -15,11 +15,11 @@ import { Toolbox } from '../features/Toolbox';
 import { LiveDataExtractorPanel } from '../features/extractor/LiveDataExtractorPanel';
 
 const views = [
-  ['console', '串口收发助手', Terminal],
-  ['extractor', '实时数据解析', Table2],
-  ['model', '设备参数与物模型', Boxes],
-  ['scope', '波形示波与频谱', Activity],
-  ['tools', '烧录·配网·质检工具', Wrench],
+  ['console', '串口收发助手'],
+  ['extractor', '实时数据解析'],
+  ['model', '设备参数与物模型'],
+  ['scope', '波形示波与频谱'],
+  ['tools', '烧录·配网·质检工具'],
 ] as const;
 export function App() {
   const lab = useBench((s) => s.playground);
@@ -29,6 +29,7 @@ export function App() {
   const error = useBench((s) => s.error);
   const [view, setView] = useState<(typeof views)[number][0]>('console');
   const [rail, setRail] = useState(false);
+  const [hideRail, setHideRail] = useState(false);
   const [split, setSplit] = useState(false);
   const splittable = view === 'scope' || view === 'extractor';
   const divided = splittable && split;
@@ -75,19 +76,26 @@ export function App() {
     );
   }
   return (
-    <main className="workbench" data-view={view} data-rail={rail}>
+    <main className="workbench" data-view={view} data-rail={rail} data-hide-rail={hideRail}>
       <TopInstrumentBar />
       <div className="bench" ref={bench}>
-        <LeftRail key={'rail-' + source} />
-        {divider('left')}
+        {!hideRail && <LeftRail key={'rail-' + source} />}
+        {!hideRail && divider('left')}
         <div className="modules">
           <div className="module-bar">
+            <button
+              className="rail-collapse"
+              aria-pressed={hideRail}
+              title="折叠或展开左侧 PuTTY 串口配置栏"
+              onClick={() => setHideRail(!hideRail)}
+            >
+              {hideRail ? '» 展开配置' : '« 隐藏配置'}
+            </button>
             <button className="rail-toggle" aria-expanded={rail} onClick={() => setRail(!rail)}>
-              <Cable />
               {rail ? '收起' : '连接'}
             </button>
             <nav role="tablist" aria-label="工作模块">
-              {views.map(([key, title, Icon], i) => (
+              {views.map(([key, title], i) => (
                 <button
                   key={key}
                   id={'tab-' + key}
@@ -109,7 +117,6 @@ export function App() {
                     setRail(false);
                   }}
                 >
-                  <Icon />
                   {title}
                 </button>
               ))}
@@ -121,7 +128,6 @@ export function App() {
                 title="与串口终端上下分屏"
                 onClick={() => setSplit(!split)}
               >
-                <Rows2 />
                 {split ? '取消分屏' : '与终端分屏'}
               </button>
             )}

@@ -1,6 +1,6 @@
 import { CalibrationButton } from '../calibration/WeightCalibrationWizardModal';
 import { useState } from 'react';
-import { Boxes, Code2, Eye, EyeOff, Play, RotateCcw, Braces } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 
 import type { Attribute, Dialect, Operation, Value } from '../../profiles/schema/openThingSchema';
 import {
@@ -42,16 +42,7 @@ function TxButton({ id, op }: { id: string; op: Operation }) {
       onClick={() => dispatch(selection)}
       className={op !== 'get' ? 'accent' : ''}
     >
-      {op === 'get' ? (
-        '查询'
-      ) : op === 'set' ? (
-        '写入'
-      ) : (
-        <>
-          <Play />
-          执行
-        </>
-      )}
+      {op === 'get' ? '查询' : op === 'set' ? '写入' : '执行'}
     </button>
   );
 }
@@ -64,13 +55,13 @@ function Editor({ a }: { a: Attribute }) {
   if (a.fields) {
     const fields = typeof value === 'object' ? value : {};
     return (
-      <div className="space-y-2">
+      <div className="row param-composite">
         {a.fields.map((f) => (
-          <div className="row" key={f.key}>
+          <div className="row grow" key={f.key}>
             <input
               aria-label={f.label}
               autoComplete="off"
-              placeholder={f.label + (f.minLength ? ' · 至少 ' + f.minLength + ' 位' : '')}
+              placeholder={f.label + (f.minLength ? ' (≥' + f.minLength + '位)' : '')}
               type={f.secret && !show ? 'password' : 'text'}
               onFocus={focus}
               value={fields[f.key] ?? ''}
@@ -116,7 +107,7 @@ function Editor({ a }: { a: Attribute }) {
         aria-label={a.name + ' 草稿'}
         className={a.widget ? 'short' : ''}
         type={numeric ? 'number' : 'text'}
-        placeholder="草稿 (回车写入)"
+        placeholder="输入设定值 (回车写入)"
         min={a.min}
         max={a.max}
         step={a.step}
@@ -133,38 +124,39 @@ function Editor({ a }: { a: Attribute }) {
     </div>
   );
 }
-function AttributeCard({ a }: { a: Attribute }) {
+function AttributeRow({ a }: { a: Attribute }) {
   const runtime = useBench((s) => s.runtime);
   const state = runtime.items[a.id]!;
   const writable = a.access.includes('set');
   const view = () =>
     select({ id: a.id, operation: writable && state.draftValue !== undefined ? 'set' : 'get' });
   return (
-    <article className="attribute" onMouseEnter={view}>
-      <div className="row justify-between">
-        <strong>{a.name}</strong>
-        <span className={'pill ' + state.txStatus}>{statuses[state.txStatus]}</span>
-      </div>
-      <div className="id font-mono">
+    <article className="param-row" onMouseEnter={view}>
+      <strong className="truncate" title={a.name}>
+        {a.name}
+      </strong>
+      <code className="text-muted truncate" title={a.id}>
         {a.id}
-        {a.legacyId !== a.id && <span className="opacity-60"> · {a.legacyId}</span>}
+      </code>
+      <div className="param-val font-mono sf-num">
+        <b>{display(state.reportedValue)}</b>
+        {a.unit ? <span className="text-muted"> {a.unit}</span> : null}
       </div>
-      {writable && (
-        <div className={state.draftValue !== undefined ? 'draft' : ''}>
+      <div className={state.draftValue !== undefined ? 'draft' : ''}>
+        {writable ? (
           <Editor a={a} />
-        </div>
-      )}
-      <div className="row">
-        <div className="reported">
-          <span className="text-muted">上报 </span>
-          <b className="font-mono sf-num">{display(state.reportedValue)}</b> {a.unit}
-        </div>
+        ) : (
+          <span className="text-muted">只读</span>
+        )}
+        {state.txStatus === 'pending' && state.pendingValue !== undefined && (
+          <small className="text-amber"> 待确认 {display(state.pendingValue)}</small>
+        )}
+      </div>
+      <span className={'pill ' + state.txStatus}>{statuses[state.txStatus]}</span>
+      <div className="param-ops">
         {a.access.includes('get') && <TxButton id={a.id} op="get" />}
         {writable && <TxButton id={a.id} op="set" />}
       </div>
-      {state.txStatus === 'pending' && state.pendingValue !== undefined && (
-        <small className="text-amber">待确认 {display(state.pendingValue)}</small>
-      )}
     </article>
   );
 }
@@ -175,23 +167,11 @@ export function ThingModelPanel() {
   useRefresh();
   return (
     <aside className="model pane">
-      <h2>
-        <Boxes />
-        物模型
-        <span className="spacer" />
-        <button className="accent" onClick={() => update({ playground: true })}>
-          协议测试与代码生成
-        </button>
-        <button aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Code2 />
-          编辑模板
-        </button>
-      </h2>
-      <div className="model-head">
-        <div className="segment">
+      <div className="flat-bar">
+        <span className="text-muted">格式:</span>
+        <div className="segment compact-seg">
           {(Object.keys(dialects) as Dialect[]).map((key) => (
             <button
-              className="flex-1"
               key={key}
               aria-pressed={key === dialect}
               onClick={() => configure({ dialect: key })}
@@ -200,84 +180,95 @@ export function ThingModelPanel() {
             </button>
           ))}
         </div>
-        {open && (
-          <div className="drawer">
-            {(['get', 'set', 'exec'] as const).map((op) => (
-              <label key={op}>
-                {op.toUpperCase()}
-                <textarea
-                  className="font-mono"
-                  rows={dialect === 'ndjson' ? 3 : 1}
-                  value={templates[dialect][op]}
-                  maxLength={4096}
-                  onChange={(e) =>
-                    configure({
-                      templates: { ...templates, [dialect]: { ...templates[dialect], [op]: e.target.value } },
-                    })
-                  }
-                />
-              </label>
-            ))}
-            <button onClick={() => configure({ templates: { ...templates, [dialect]: defaults[dialect] } })}>
-              <RotateCcw />
-              恢复默认
-            </button>
-          </div>
-        )}
-        <div className="tabs">
+        <span className="bar-sep">│</span>
+        <div className="compact-groups">
           {Object.entries(groups).map(([key, label]) => (
             <button key={key} aria-pressed={key === group} onClick={() => setGroup(key)}>
               {label}
             </button>
           ))}
         </div>
-      </div>
-      <div className="card-scroll" key={group}>
-        {(group === 'all' || group === 'weight') && (
-          <div className="row justify-between text-muted">
-            <span>
-              {group === 'all'
-                ? profile.attributes.length + ' 项属性 · ' + profile.actions.length + ' 个动作'
-                : '称重参数'}
-            </span>
-            <label className="row">
-              <input
-                type="checkbox"
-                disabled={runtime.readOnly}
-                checked={live}
-                onChange={(e) => update({ live: e.target.checked })}
-              />
-              滑块实时发送
-            </label>
-          </div>
-        )}
+        <span className="text-muted font-mono">
+          {group === 'all'
+            ? profile.attributes.length + ' 项属性 · ' + profile.actions.length + ' 个动作'
+            : '称重参数'}
+        </span>
+        <span className="spacer" />
         {(group === 'weight' || (runtime.transport.kind !== 'simulator' && group === 'all')) && (
           <CalibrationButton />
         )}
+        <label className="row">
+          <input
+            type="checkbox"
+            disabled={runtime.readOnly}
+            checked={live}
+            onChange={(e) => update({ live: e.target.checked })}
+          />
+          滑块实时发送
+        </label>
+        <button aria-expanded={open} onClick={() => setOpen(!open)}>
+          编辑模板
+        </button>
+        <button className="accent" onClick={() => update({ playground: true })}>
+          协议测试与代码生成
+        </button>
+      </div>
+      {open && (
+        <div className="template-strip">
+          {(['get', 'set', 'exec'] as const).map((op) => (
+            <label key={op} className="rail-field">
+              <span className="font-mono">{op.toUpperCase()}</span>
+              <textarea
+                className="font-mono"
+                rows={dialect === 'ndjson' ? 2 : 1}
+                value={templates[dialect][op]}
+                maxLength={4096}
+                onChange={(e) =>
+                  configure({
+                    templates: { ...templates, [dialect]: { ...templates[dialect], [op]: e.target.value } },
+                  })
+                }
+              />
+            </label>
+          ))}
+          <div className="row">
+            <button onClick={() => configure({ templates: { ...templates, [dialect]: defaults[dialect] } })}>
+              恢复默认
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="param-table" key={group}>
+        <div className="param-head">
+          <span>参数 / 动作</span>
+          <span>键名标识</span>
+          <span>当前值</span>
+          <span>设定值输入</span>
+          <span>状态</span>
+          <span>操作</span>
+        </div>
         {profile.attributes
           .filter((a) => group === 'all' || a.group === group)
           .map((a) => (
-            <AttributeCard key={a.id} a={a} />
+            <AttributeRow key={a.id} a={a} />
           ))}
         {profile.actions
           .filter((a) => group === 'all' || group === 'actions' || a.group === group)
           .map((a) => (
             <article
-              className="attribute"
+              className="param-row"
               key={a.id}
               onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
             >
-              <div className="row">
-                <strong>{a.name}</strong>
-                <span className={'pill ' + runtime.items[a.id]!.txStatus}>
-                  {statuses[runtime.items[a.id]!.txStatus]}
-                </span>
-                <span className="spacer" />
+              <strong className="truncate">{a.name}</strong>
+              <code className="text-muted truncate">{a.id}</code>
+              <div className="param-val text-muted">—</div>
+              <div className="text-muted">动作指令（点击右侧执行）</div>
+              <span className={'pill ' + runtime.items[a.id]!.txStatus}>
+                {statuses[runtime.items[a.id]!.txStatus]}
+              </span>
+              <div className="param-ops">
                 <TxButton id={a.id} op="exec" />
-              </div>
-              <div className="id font-mono">
-                {a.id}
-                {a.legacyId !== a.id && <span className="opacity-60"> · {a.legacyId}</span>}
               </div>
             </article>
           ))}
@@ -295,26 +286,23 @@ export function PreviewBar() {
         ? mode
         : (preview?.dialect ?? dialect).toUpperCase();
   return (
-    <footer className="preview bg-panel">
-      <strong className="row text-amber">
-        <Braces />
-        TX 预览
-      </strong>
+    <footer className="preview">
+      <strong className="font-mono">TX 预览</strong>
       <span className="pill font-mono">
         {activeDialect} · {activeDialect === 'HEX' ? 'BINARY' : profile.encoding.toUpperCase()}
       </span>
       {preview ? (
         <>
-          <code className="text-ink">
+          <code>
             {JSON.stringify(preview.redactedPreviewText).slice(1, -1).replaceAll('\\"', '"')}
           </code>
-          <span className="text-muted sf-num">{preview.byteLength} B</span>
-          <code className="text-muted">HEX　{masked ? '敏感字段已隐藏' : preview.hexPreview}</code>
+          <span className="sf-num font-mono">{preview.byteLength} B</span>
+          <code>HEX {masked ? '敏感字段已隐藏' : preview.hexPreview}</code>
         </>
       ) : (
         <span className="text-amber grow">{invalid}</span>
       )}
-      <span className="font-mono text-muted">
+      <span className="font-mono">
         {'quick' in selection ? quickEol(selection, eol) : preview?.dialect === 'hex' ? 'NONE' : eol}
       </span>
     </footer>

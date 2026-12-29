@@ -1,7 +1,6 @@
 import { ImprovWifiModal } from '../esp/ImprovWifiModal';
 import { useState } from 'react';
-
-import { Wifi, Activity, Download, Sun, Moon, ArrowDownLeft, ArrowUpRight, FlaskConical } from 'lucide-react';
+import { Sun, Moon } from 'lucide-react';
 import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
 
 export const stateLabels = {
@@ -21,7 +20,7 @@ export function TopInstrumentBar() {
   useRefresh(200);
   const m = runtime.metrics;
   return (
-    <header className="top bg-panel">
+    <header className="top font-mono">
       {bridge.diagnostic && (
         <div role="alert" className="alert">
           {bridge.diagnostic}
@@ -29,12 +28,11 @@ export function TopInstrumentBar() {
         </div>
       )}
       <div className="brand">
-        <Activity size={22} strokeWidth={2.5} className="text-cyan" />
         SerialForge
-        <span className="brand-sub">工业串口上位机</span>
+        <span className="brand-sub">SERIAL/CONSOLE</span>
       </div>
       {count > 1 && (
-        <div className="segment" role="group" aria-label="多会话切换">
+        <div className="segment top-seg" role="group" aria-label="多会话切换">
           {Array.from({ length: count }, (_, i) => {
             const st = sessionAt(i)?.runtime.state ?? 'disconnected';
             return (
@@ -49,10 +47,10 @@ export function TopInstrumentBar() {
                   style={{
                     backgroundColor:
                       st === 'connected'
-                        ? 'rgb(var(--sf-emerald))'
+                        ? '#2EA043'
                         : st === 'fault'
-                          ? 'rgb(var(--sf-vermilion))'
-                          : 'rgb(var(--sf-subtle))',
+                          ? '#F85149'
+                          : '#8B949E',
                   }}
                 />
                 S{i + 1}
@@ -65,26 +63,24 @@ export function TopInstrumentBar() {
         <i />
         {stateLabels[runtime.state]}
       </div>
-      <span className="pill font-mono sf-num" data-testid="active-transport-badge">
+      <span className="top-meta sf-num" data-testid="active-transport-badge">
         S{index + 1} · {runtime.transport.label} · 会话代次 #{runtime.sessionEpoch}
       </span>
       {runtime.cycling && (
-        <button className="text-amber" onClick={() => runtime.stopCycle()}>
+        <button className="top-warn" onClick={() => runtime.stopCycle()}>
           停止定时发送
         </button>
       )}
       {bridge.state === 'running' && (
-        <span className="pill synced font-mono" data-testid="active-bridge-badge">
-          桥接运行中
+        <span className="top-bridge" data-testid="active-bridge-badge">
+          [桥接运行中]
         </span>
       )}
-      <div className="meters sf-num font-mono">
+      <div className="meters sf-num">
         <span>
-          <ArrowDownLeft className="text-cyan" />
           RX <b>{rate(m.rxBytesPerSec)}</b>
         </span>
         <span>
-          <ArrowUpRight className="text-amber" />
           TX <b>{rate(m.txBytesPerSec)}</b>
         </span>
         <span>
@@ -103,12 +99,11 @@ export function TopInstrumentBar() {
       <div className="spacer" />
       {runtime.improv.detected && (
         <button
-          className="accent"
+          className="top-btn"
           aria-label="Improv 已发现"
           title="Improv 已发现"
           onClick={() => setWifi(true)}
         >
-          <Wifi />
           <span>Improv</span>
         </button>
       )}
@@ -116,14 +111,13 @@ export function TopInstrumentBar() {
       <button
         aria-label="打开协议实验室"
         title="协议测试与代码生成 (⌘K / Ctrl+K)"
-        className="accent"
+        className="top-btn"
         onClick={() => update({ playground: true })}
       >
-        <FlaskConical />
         <span>协议与代码生成</span>
       </button>
       <a
-        className="offline"
+        className="offline top-btn"
         aria-label="下载离线版"
         href={
           location.protocol === 'file:'
@@ -134,13 +128,12 @@ export function TopInstrumentBar() {
         }
         download="serialforge-offline.html"
       >
-        <Download />
         <span>下载离线版</span>
       </a>
       <button
         aria-label="切换主题"
-        title={theme === 'light' ? '深色护眼模式' : '标准工业浅灰模式'}
-        className="icon"
+        title={theme === 'light' ? '切换深色 minicom 模式' : '切换浅色 PuTTY 面板模式'}
+        className="top-btn"
         onClick={() => update({ theme: theme === 'dark' ? 'light' : 'dark' })}
       >
         {theme === 'dark' ? <Sun /> : <Moon />}

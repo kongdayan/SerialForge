@@ -5,7 +5,7 @@ import type { ManualChecksum } from '../../core/protocol/template/ProtocolTempla
 import { parseAnsi } from './ansi';
 import { synthesizeRxTemplate } from '../../core/protocol/matcher/TypedRxMatcher';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Terminal, Download, SendHorizontal, Trash2 } from 'lucide-react';
+import { SendHorizontal } from 'lucide-react';
 import {
   cycleManual,
   update,
@@ -84,6 +84,7 @@ const RecordLine = memo(function RecordLine({
         )
       )}
       <b
+        data-dir={frame.direction}
         className={
           frame.direction === 'tx' ? 'text-amber' : frame.direction === 'rx' ? 'text-cyan' : 'text-emerald'
         }
@@ -259,6 +260,7 @@ function ManualTx() {
 }
 export function StreamConsole({ active = true }: { active?: boolean }) {
   const [atLibraryOpen, setAtLibraryOpen] = useState(false);
+  const [darkTerm, setDarkTerm] = useState(true);
   const [timestamp, setTimestamp] = useState(true);
   const lastTextTab = useRef<Exclude<keyof typeof tabs, 'hex'>>('log');
   const runtime = useBench((s) => s.runtime);
@@ -320,11 +322,45 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
     else el.scrollTop = Math.max(0, anchor - baseHead) * height;
   }, [active, follow, view, baseHead, totalCount, anchor, atLibraryOpen]);
   return (
-    <section hidden={!active} className="console pane">
-      <h2>
-        <Terminal />
-        终端
-        <span className="pill font-mono sf-num">{totalCount} 帧</span>
+    <section hidden={!active} className={'console pane' + (darkTerm ? ' dark-term' : '')}>
+      <div className="row console-options">
+        <button
+          className="at-toggle"
+          aria-pressed={atLibraryOpen}
+          onClick={() => setAtLibraryOpen(!atLibraryOpen)}
+        >
+          AT 指令库
+        </button>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={follow}
+            onChange={() => {
+              setFollow(!follow);
+              setAnchor(baseHead + Math.floor(viewport.current!.scrollTop / height));
+            }}
+          />
+          自动滚屏 (跟随最新帧)
+        </label>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={tab === 'hex'}
+            onChange={(e) => {
+              setTab(e.target.checked ? 'hex' : lastTextTab.current);
+              setFollow(true);
+            }}
+          />
+          HEX 十六进制显示
+        </label>
+        <label className="row">
+          <input type="checkbox" checked={timestamp} onChange={() => setTimestamp(!timestamp)} />
+          显示时间戳
+        </label>
+        <label className="row">
+          <input type="checkbox" checked={darkTerm} onChange={() => setDarkTerm(!darkTerm)} />
+          黑底终端
+        </label>
         <span className="spacer" />
         <input
           aria-label="过滤终端日志"
@@ -353,42 +389,7 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
             </button>
           ))}
         </div>
-      </h2>
-      <div className="row console-options">
-        <button
-          className="at-toggle"
-          aria-pressed={atLibraryOpen}
-          onClick={() => setAtLibraryOpen(!atLibraryOpen)}
-        >
-          <BookOpen /> AT 指令库
-        </button>
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={follow}
-            onChange={() => {
-              setFollow(!follow);
-              setAnchor(baseHead + Math.floor(viewport.current!.scrollTop / height));
-            }}
-          />
-          自动滚屏 (跟随最新帧)
-        </label>
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={tab === 'hex'}
-            onChange={(e) => {
-              setTab(e.target.checked ? 'hex' : lastTextTab.current);
-              setFollow(true);
-            }}
-          />
-          HEX 十六进制显示
-        </label>
-        <label className="row">
-          <input type="checkbox" checked={timestamp} onChange={() => setTimestamp(!timestamp)} />
-          显示时间戳
-        </label>
-        <span className="spacer" />
+        <span className="pill font-mono sf-num">{totalCount} 帧</span>
         <button
           title="保存当前筛选的全部帧"
           onClick={() => {
@@ -409,7 +410,6 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
             download('serialforge-log.txt', lines.join('\r\n'));
           }}
         >
-          <Download />
           保存日志 (.txt)
         </button>
         <button
@@ -421,14 +421,13 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
             setFollow(true);
           }}
         >
-          <Trash2 />
           清空终端
         </button>
       </div>
       <div className={atLibraryOpen ? 'console-body with-library' : 'console-body'}>
         <div className="terminal-stack">
           <div
-            className="grow min-h-0 overflow-auto"
+            className="term-screen grow min-h-0 overflow-auto"
             ref={viewport}
             tabIndex={-1}
             onScroll={(e) => {

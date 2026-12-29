@@ -3,42 +3,39 @@
 @tailwind utilities;
 
 @layer base {
-  /* Default: Classic Industrial Upper-Computer Steel-Grey (Siemens TIA / Keysight BenchVue / Qt Industrial) */
+  /* Default: Classic PuTTY / Win32 / GTK Engineering Dialog Chrome */
   :root,
   [data-theme='light'] {
     color-scheme: light;
-    /* Industrial Steel Chassis & Crisp Paper Wells */
-    --sf-chassis: 229 233 240;   /* #E5E9F0 — Matte Anodized Steel Grey */
-    --sf-well: 255 255 255;      /* #FFFFFF — High-Contrast Data / Terminal Well */
-    --sf-panel: 243 245 248;     /* #F3F5F8 — Control Panel Surface */
-    --sf-elevated: 255 255 255;  /* #FFFFFF — Crisp Control Input / Button Surface */
-    --sf-bezel: 192 201 214;     /* #C0C9D6 — 1px Distinct Industrial Etched Border */
-    /* High-Legibility Engineering Ink */
-    --sf-ink: 17 24 39;          /* #111827 — Deep Engineering Charcoal */
-    --sf-muted: 75 85 99;        /* #4B5563 — Clear Label Grey */
-    --sf-subtle: 132 144 160;    /* #8490A0 — Graticule & Secondary Rule */
-    /* Authoritative Industrial Signal Indicators (Zero Cyberpunk Neon) */
-    --sf-cyan: 15 86 179;        /* #0F56B3 — Classic Industrial Control Blue */
-    --sf-amber: 180 83 9;        /* #B45309 — Industrial Caution / TX / Unsaved */
-    --sf-emerald: 21 128 61;     /* #15803D — PLC Run / Link Locked Green */
-    --sf-vermilion: 185 28 28;   /* #B91C1C — Alarm / Limit Exceeded / Fault Red */
+    --sf-chassis: 214 217 222;   /* #D6D9DE — Classic PuTTY / Win32 Dialog Chassis */
+    --sf-well: 255 255 255;      /* #FFFFFF — Crisp Table / Input Data Well */
+    --sf-panel: 236 238 241;     /* #ECEEF1 — Flat Dialog Panel Surface */
+    --sf-elevated: 250 251 252;  /* #FAFBFC — Flat Control Surface */
+    --sf-bezel: 164 172 182;     /* #A4ACB6 — Sharp 1px Etched Win32/GTK Border */
+    --sf-ink: 15 18 22;          /* #0F1216 — Pure High-Contrast Ink */
+    --sf-muted: 78 86 97;        /* #4E5661 — Crisp Muted Label */
+    --sf-subtle: 128 137 149;    /* #808995 — Graticule & Divider */
+    --sf-cyan: 0 74 153;         /* #004A99 — Classic Navy Selection Accent */
+    --sf-amber: 168 78 0;        /* #A84E00 — TX / Caution Amber */
+    --sf-emerald: 16 116 48;     /* #107430 — Link Online Green */
+    --sf-vermilion: 180 22 22;   /* #B41616 — Alarm / Fault Red */
   }
 
-  /* Secondary: Calm Industrial Dark Mode (Keysight / MobaXterm Dark Slate — Zero Eye Strain) */
+  /* Dark: Pure minicom / PuTTY Console Mode */
   [data-theme='dark'] {
     color-scheme: dark;
-    --sf-chassis: 20 24 30;      /* #14181E */
-    --sf-well: 15 18 23;         /* #0F1217 */
-    --sf-panel: 27 32 40;        /* #1B2028 */
-    --sf-elevated: 35 42 52;     /* #232A34 */
-    --sf-bezel: 54 64 78;        /* #36404E */
-    --sf-ink: 229 235 242;       /* #E5EBF2 */
-    --sf-muted: 152 163 179;     /* #98A3B3 */
-    --sf-subtle: 100 112 128;    /* #647080 */
-    --sf-cyan: 59 130 246;       /* #3B82F6 — Calm Instrument Blue */
-    --sf-amber: 217 119 6;       /* #D97706 */
-    --sf-emerald: 22 163 74;     /* #16A34A */
-    --sf-vermilion: 220 38 38;   /* #DC2626 */
+    --sf-chassis: 12 15 18;      /* #0C0F12 — Pure Terminal Console Chassis */
+    --sf-well: 9 12 15;          /* #090C0F — Phosphor Black Canvas */
+    --sf-panel: 20 25 31;        /* #14191F — Flat Console Chrome */
+    --sf-elevated: 28 35 43;     /* #1C232B — Control Surface */
+    --sf-bezel: 56 66 78;        /* #38424E — Sharp 1px Frame Rule */
+    --sf-ink: 224 231 238;       /* #E0E7EE — Crisp Terminal Foreground */
+    --sf-muted: 142 153 166;     /* #8E99A6 */
+    --sf-subtle: 92 104 118;     /* #5C6876 */
+    --sf-cyan: 76 166 255;       /* #4CA6FF */
+    --sf-amber: 230 162 46;      /* #E6A22E */
+    --sf-emerald: 46 194 106;    /* #2EC26A */
+    --sf-vermilion: 238 68 68;   /* #EE4444 */
   }
 
   html,
