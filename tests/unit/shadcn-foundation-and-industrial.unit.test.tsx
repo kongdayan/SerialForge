@@ -51,8 +51,10 @@ describe('shadcn/ui foundation, zero-!important recipes, theme switcher & Indust
     expect(loadUiPreferences()).toEqual({ uiTheme: 'industrial', theme: 'dark' });
   });
 
-  it('synchronizes root data-ui-theme and data-theme, persists user changes, and preserves appearance across multi-session switches', () => {
-    render(<App />);
+  it('synchronizes root data-ui-theme and data-theme, persists user changes, and preserves appearance across multi-session switches', async () => {
+    await act(async () => {
+      render(<App />);
+    });
     expect(document.documentElement.dataset.uiTheme).toBe('industrial');
     expect(document.documentElement.dataset.theme).toBe('light');
     // Mounting alone must NOT write preferences to localStorage

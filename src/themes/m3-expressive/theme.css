@@ -101,8 +101,8 @@
   --popover-foreground: 33 27 42;
   --primary: 91 53 174;
   --primary-foreground: 255 255 255;
-  --secondary: 0 106 96;
-  --secondary-foreground: 255 255 255;
+  --secondary: 235 227 248;
+  --secondary-foreground: 44 27 82;
   --muted: 234 227 242;
   --muted-foreground: 85 77 97;
   --accent: 233 221 255;
@@ -193,8 +193,8 @@
   --sf-segment-active-fg: 255 255 255;
 
   --sf-button-border: 207 194 222;
-  --sf-button-hover-bg: 0 133 120;
-  --sf-button-pressed-bg: 0 83 75;
+  --sf-button-hover-bg: 221 210 243;
+  --sf-button-pressed-bg: 207 192 238;
   --sf-button-selected-bg: 233 221 255;
   --sf-button-selected-fg: 5 2 8;
   --sf-button-selected-border: 184 154 239;
@@ -266,8 +266,8 @@
   --popover-foreground: 245 237 252;
   --primary: 209 188 255;
   --primary-foreground: 38 0 89;
-  --secondary: 102 219 202;
-  --secondary-foreground: 0 5 3;
+  --secondary: 58 49 74;
+  --secondary-foreground: 240 232 252;
   --muted: 42 36 51;
   --muted-foreground: 206 196 217;
   --accent: 69 38 132;
@@ -358,8 +358,8 @@
   --sf-segment-active-fg: 38 0 89;
 
   --sf-button-border: 88 75 108;
-  --sf-button-hover-bg: 0 133 120;
-  --sf-button-pressed-bg: 144 240 223;
+  --sf-button-hover-bg: 73 62 94;
+  --sf-button-pressed-bg: 88 74 114;
   --sf-button-selected-bg: 69 38 132;
   --sf-button-selected-fg: 255 254 254;
   --sf-button-selected-border: 149 117 211;

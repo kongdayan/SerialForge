@@ -51,14 +51,6 @@ small {
   background: rgb(var(--sf-subtle));
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .sf-instrument-bar {
-    background-color: rgb(var(--sf-topbar-bg));
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

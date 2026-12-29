@@ -333,6 +333,13 @@
     white-space: nowrap;
     overflow-x: auto;
   }
+  @media (prefers-reduced-transparency: reduce) {
+    .sf-instrument-bar {
+      background-color: rgb(var(--sf-topbar-bg));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
   .sf-brand {
     display: inline-flex;
     align-items: center;

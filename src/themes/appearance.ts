@@ -13,20 +13,31 @@ export function isUiAppearance(value: unknown): value is UiAppearance {
 }
 
 export function loadUiPreferences(): UiPreferences {
+  let uiTheme: UiThemeId = DEFAULT_UI_PREFERENCES.uiTheme;
+  let theme: UiAppearance = DEFAULT_UI_PREFERENCES.theme;
   try {
     const raw = globalThis.localStorage?.getItem(UI_PREFERENCES_STORAGE_KEY);
-    if (!raw) return DEFAULT_UI_PREFERENCES;
-    const parsed = JSON.parse(raw) as Partial<Record<keyof UiPreferences, unknown>>;
-    const uiTheme: UiThemeId = isRegisteredUiTheme(parsed?.uiTheme)
-      ? parsed.uiTheme
-      : DEFAULT_UI_PREFERENCES.uiTheme;
-    const theme: UiAppearance = isUiAppearance(parsed?.theme)
-      ? parsed.theme
-      : DEFAULT_UI_PREFERENCES.theme;
-    return { uiTheme, theme };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<keyof UiPreferences, unknown>>;
+      if (isRegisteredUiTheme(parsed?.uiTheme)) uiTheme = parsed.uiTheme;
+      if (isUiAppearance(parsed?.theme)) theme = parsed.theme;
+    }
   } catch {
-    return DEFAULT_UI_PREFERENCES;
+    /* Ignore storage access or JSON errors */
   }
+  try {
+    const search = globalThis.location?.search;
+    if (search) {
+      const params = new URLSearchParams(search);
+      const queryUiTheme = params.get('uiTheme');
+      const queryMode = params.get('theme');
+      if (isRegisteredUiTheme(queryUiTheme)) uiTheme = queryUiTheme;
+      if (isUiAppearance(queryMode)) theme = queryMode;
+    }
+  } catch {
+    /* Ignore URL parse errors */
+  }
+  return { uiTheme, theme };
 }
 
 export function saveUiPreferences(prefs: UiPreferences): void {
