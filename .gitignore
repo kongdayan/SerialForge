@@ -8,7 +8,8 @@ node_modules
 
 # Build outputs
 dist
-dist-single
+dist-single/
+public/tailcat/
 coverage
 
 # Editor & OS

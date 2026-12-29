@@ -1,3 +1,4 @@
+import { takeRemoteViewerRoute } from './core/tailcat/RemoteViewerSession';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
@@ -6,11 +7,12 @@ import { decodeProfileHash } from './profiles/urlCodec';
 import './styles/workbench.css';
 
 // Start only the local demo. A hardware connection always needs a user gesture.
-if (location.hash.startsWith('#profile=')) {
+const viewer = takeRemoteViewerRoute();
+if (!viewer && location.hash.startsWith('#profile=')) {
   void run(async () => importProfile(await decodeProfileHash(location.hash)));
-} else void run(() => sessions.simulator.connect());
+} else if (!viewer) void run(() => sessions.simulator.connect());
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <App viewer={viewer} />
   </StrictMode>,
 );

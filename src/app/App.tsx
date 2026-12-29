@@ -1,3 +1,5 @@
+import type { RemoteViewerSession } from '../core/tailcat/RemoteViewerSession';
+import { RemoteViewerWorkbench } from '../features/tailcat/RemoteViewerWorkbench';
 import {
   ProtocolPlaygroundModal,
   BindAttributeModal,
@@ -9,7 +11,7 @@ import { LeftRail } from '../features/connections/LeftRail';
 import { ThingModelPanel, PreviewBar } from '../features/thing-model/ThingModelPanel';
 import { OscilloscopeCanvas } from '../renderers/scope/OscilloscopeCanvas';
 import { StreamConsole } from '../renderers/terminal/StreamConsole';
-import { update, useBench } from '../stores/workbench';
+import { update, useBench, resumeLocalWorkbench } from '../stores/workbench';
 
 import { LiveDataExtractorPanel } from '../features/extractor/LiveDataExtractorPanel';
 
@@ -19,7 +21,22 @@ const views = [
   ['model', '参数与指令表'],
   ['scope', '波形示波与频谱'],
 ] as const;
-export function App() {
+export function App({ viewer }: { viewer?: RemoteViewerSession } = {}) {
+  const [remote, setRemote] = useState(viewer);
+  if (remote)
+    return (
+      <RemoteViewerWorkbench
+        viewer={remote}
+        exit={() => {
+          remote.dispose();
+          setRemote(undefined);
+          resumeLocalWorkbench();
+        }}
+      />
+    );
+  return <LocalWorkbench />;
+}
+function LocalWorkbench() {
   const lab = useBench((s) => s.playground);
   const binding = useBench((s) => s.binding);
   const theme = useBench((s) => s.theme);

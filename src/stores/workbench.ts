@@ -35,17 +35,33 @@ function createSlot(initialProfile = profile) {
     ble: new WebBluetoothTransport(),
     websocket: new WebSocketBridgeTransport(),
   };
-  const initialRules = loadExtractorRules();
+  const initialRules = deferLocalRules ? undefined : loadExtractorRules();
   const runtimes = Object.fromEntries(
     Object.entries(transports).map(([name, transport]) => {
       const rt = new SessionRuntime(transport, initialProfile, 20, maxSessions);
-      rt.extractor.replaceRules(initialRules);
+      if (initialRules) rt.extractor.replaceRules(initialRules);
       return [name, rt];
     }),
   ) as Record<keyof typeof transports, SessionRuntime>;
   return { transports, runtimes, seq: 0 };
 }
+let deferLocalRules = globalThis.location?.hash.startsWith('#tc=') ?? false;
 const firstSlot = createSlot();
+export function resumeLocalWorkbench() {
+  const current = read();
+  if (
+    current.count !== 1 ||
+    current.source !== 'simulator' ||
+    Object.values(firstSlot.runtimes).some((rt) => rt.sessionEpoch || rt.state !== 'disconnected')
+  )
+    return;
+  if (deferLocalRules) {
+    deferLocalRules = false;
+    const rules = loadExtractorRules();
+    for (const rt of Object.values(firstSlot.runtimes)) rt.extractor.replaceRules(rules);
+  }
+  void run(() => sessions.simulator.connect());
+}
 export const sessions = firstSlot.runtimes;
 export const { simulator, serial, replay } = firstSlot.transports;
 const engine = new ProtocolTemplateEngine();

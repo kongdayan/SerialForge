@@ -1,3 +1,4 @@
+import type { RemoteViewerSession } from '../../core/tailcat/RemoteViewerSession';
 import { ScopeAnalysis, type WindowData } from './ScopeAnalysis';
 import { TriggerEngine, type TriggerMode, type Edge } from './TriggerEngine';
 import { WebGlScopeRenderer } from './WebGlScopeRenderer';
@@ -169,25 +170,26 @@ function render(
   if (!tracks.some((t) => t.ring.length))
     label('等待遥测数据', (left + right) / 2, bottom / 2, theme.muted, 13, 'center');
 }
-export function OscilloscopeCanvas() {
-  const runtime = useBench((s) => s.runtime);
+export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } = {}) {
+  const runtime = useBench((s) => remote ?? s.runtime);
   // Independent clocks keep sparse measurements from creating gaps in a
   // profile channel or changing its sampling rate for FFT analysis.
   const { channels, tracks } = useMemo(() => {
-    const channels = [...runtime.profile.channels];
+    const channels = 'profile' in runtime ? [...runtime.profile.channels] : runtime.channels;
     const tracks = channels.map((_, index) => ({ ring: runtime.ring, index }));
-    for (const { rule, trace } of runtime.extractor.points.values()) {
-      if (!trace) continue;
-      channels.push({
-        id: 'extract:' + rule.id,
-        name: rule.name,
-        path: rule.id,
-        unit: rule.unit ?? '',
-        precision: rule.precision ?? 2,
-        color: ['violet', 'cyan', 'emerald', 'amber', 'vermilion'][tracks.length % 5]!,
-      });
-      tracks.push({ ring: trace, index: 0 });
-    }
+    if ('extractor' in runtime)
+      for (const { rule, trace } of runtime.extractor.points.values()) {
+        if (!trace) continue;
+        channels.push({
+          id: 'extract:' + rule.id,
+          name: rule.name,
+          path: rule.id,
+          unit: rule.unit ?? '',
+          precision: rule.precision ?? 2,
+          color: ['violet', 'cyan', 'emerald', 'amber', 'vermilion'][tracks.length % 5]!,
+        });
+        tracks.push({ ring: trace, index: 0 });
+      }
     return { channels, tracks };
   }, [runtime]);
   const theme = useBench((s) => s.theme);
@@ -208,7 +210,7 @@ export function OscilloscopeCanvas() {
   }
   const gpu = useRef<HTMLCanvasElement>(null);
   const windowRef = useRef<WindowData | null>(null);
-  const jump = useBench((s) => s.jump);
+  const jump = useBench((s) => (remote ? undefined : s.jump));
   const [mode, setMode] = useState<TriggerMode>('Off');
   const [edge, setEdge] = useState<Edge>('rising');
   const [level, setLevel] = useState(0);
@@ -252,7 +254,7 @@ export function OscilloscopeCanvas() {
       const { ring, start, end, limit } = windowRef.current;
       const index = Math.min(limit - 1, ring.nearest(start + fraction * (end - start)));
       const frameId = ring.frameId(index);
-      if (frameId) update({ jump: { from: 'scope', frameId, time: ring.time(index) } });
+      if (!remote && frameId) update({ jump: { from: 'scope', frameId, time: ring.time(index) } });
     }
   }
   const activeIndices = channels.map((_, idx) => idx).filter((idx) => visibleMask[idx]);
@@ -369,7 +371,8 @@ export function OscilloscopeCanvas() {
           heldAt = performance.now();
           setMarker(hit);
           setArmed(false);
-          runtime.timeline('trigger', '[Trigger] ' + channels[channel]!.name + ' · ' + edge + ' ' + level);
+          if ('timeline' in runtime)
+            runtime.timeline('trigger', '[Trigger] ' + channels[channel]!.name + ' · ' + edge + ' ' + level);
           if (trigger.latched) setPaused(true);
           last = -1;
         } else if (mode === 'Auto' && frozen.current && performance.now() - heldAt > 1000) {
@@ -408,7 +411,7 @@ export function OscilloscopeCanvas() {
           dual ? cursors : undefined,
           shot,
         );
-        runtime.rendered();
+        if ('rendered' in runtime) runtime.rendered();
       }
       raf = requestAnimationFrame(frame);
     };
@@ -495,7 +498,7 @@ export function OscilloscopeCanvas() {
           onClick={() => {
             runtime.clearTelemetry();
             arm();
-            update({ jump: undefined });
+            if (!remote) update({ jump: undefined });
           }}
         >
           <Trash2 />
@@ -549,7 +552,9 @@ export function OscilloscopeCanvas() {
           cursors={dual ? cursors : undefined}
           fft={fft}
           requireRate={
-            runtime.profile.enabledDemuxers.includes('justfloat') && runtime.transport.kind !== 'simulator'
+            'profile' in runtime &&
+            runtime.profile.enabledDemuxers.includes('justfloat') &&
+            runtime.transport.kind !== 'simulator'
           }
         />
       )}

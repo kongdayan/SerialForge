@@ -29,7 +29,35 @@ type Pending = {
   finish: (result: 'ok' | 'error' | 'timeout' | 'cancel') => void;
 };
 const rates = () => ({ rxBytesPerSec: 0, txBytesPerSec: 0, framesPerSec: 0, samplesPerSec: 0, renderFps: 0 });
+export interface PublishedSamples {
+  baseTimeUs: number;
+  stepTimeUs: number;
+  stride: number;
+  values: Float32Array;
+  frameId: number;
+}
 export class SessionRuntime {
+  private frames = new Set<(frame: Frame) => void>();
+  private samples = new Set<(batch: PublishedSamples) => void>();
+  private resets = new Set<() => void>();
+  onPublishedFrame(fn: (frame: Frame) => void) {
+    this.frames.add(fn);
+    return () => {
+      this.frames.delete(fn);
+    };
+  }
+  onPublishedSamples(fn: (batch: PublishedSamples) => void) {
+    this.samples.add(fn);
+    return () => {
+      this.samples.delete(fn);
+    };
+  }
+  onSourceReset(fn: () => void) {
+    this.resets.add(fn);
+    return () => {
+      this.resets.delete(fn);
+    };
+  }
   state: TransportLifecycleState = 'disconnected';
   sessionEpoch = 0;
   readonly extractor = new CustomExtractorEngine(defaultRules);
@@ -131,6 +159,7 @@ export class SessionRuntime {
   }
   release() {
     if (this.state !== 'disconnected') throw Error('请先断开设备');
+    this.resets.forEach((fn) => fn());
     this.pool = undefined;
     this.logs.clear();
     this.snapshotBytes = 0;
@@ -222,8 +251,10 @@ export class SessionRuntime {
   timeline(type: RecordType, text: string) {
     this.log(this.demux.record('event', text), type);
   }
-  private log(frame: Frame, type: RecordType = frame.direction) {
+  private log(frame: Frame, type: RecordType | null = frame.direction) {
     this.logs.push(frame);
+    this.frames.forEach((fn) => fn(frame));
+    if (type === null) return; // TX and binary batches have their own recording path.
     if (
       frame.direction === 'event' ||
       (frame.direction === 'rx' && this.recorder.capture?.mode === 'redacted')
@@ -255,8 +286,18 @@ export class SessionRuntime {
       time,
       'telemetry',
     );
-    this.logs.push(summary);
+    this.log(summary, null);
     this.ring.pushBatch(time, values, stride, 20, summary.frameId);
+    if (this.samples.size) {
+      const batch = {
+        baseTimeUs: this.ring.time(this.ring.total - n),
+        stepTimeUs: 20,
+        stride,
+        values,
+        frameId: summary.frameId,
+      };
+      this.samples.forEach((fn) => fn(batch));
+    }
     // JustFloat has explicit framing. Only materialize individual byte views
     // when a binary rule is active, preserving the batched high-rate path.
     if (Array.from(this.extractor.points.values()).some((p) => p.rule.mode === 'binary-offset')) {
@@ -279,6 +320,7 @@ export class SessionRuntime {
   }
   async connect(options: TransportConnectOptions = {}) {
     if (this.state !== 'disconnected') throw Error('请先断开当前会话');
+    this.resets.forEach((fn) => fn());
     const epoch = ++this.sessionEpoch;
     this.state = 'connecting';
     this.lastError = '';
@@ -372,6 +414,7 @@ export class SessionRuntime {
   }
   private stop() {
     this.sessionEpoch++;
+    this.resets.forEach((fn) => fn());
     this.stopCycle();
     this.pipeline?.close();
     this.pipeline = undefined;
@@ -455,6 +498,17 @@ export class SessionRuntime {
       sampleTime = Math.max(prev, sampleTime);
       this.extractor.processLine(frame.text, sampleTime, frame.frameId);
       this.ring.push(sampleTime, frame.samples, frame.frameId);
+      if (this.samples.size) {
+        const values = Float32Array.from(this.profile.channels, (c) => frame.samples![c.id] ?? NaN);
+        const batch = {
+          baseTimeUs: sampleTime,
+          stepTimeUs: 0,
+          stride: values.length,
+          values,
+          frameId: frame.frameId,
+        };
+        this.samples.forEach((fn) => fn(batch));
+      }
       this.counts.samplesPerSec++;
       for (const c of this.profile.channels) {
         const n = frame.samples[c.id];
@@ -557,7 +611,7 @@ export class SessionRuntime {
       const bytes = packet.bytes;
       const safe = packet.redactedPreviewText;
       const frame = this.demux.record('tx', safe, safe === packet.previewText ? bytes : undefined);
-      this.logs.push(frame);
+      this.log(frame, null);
       this.recorder.record({
         direction: 'tx',
         timestampUs: frame.timestampUs,

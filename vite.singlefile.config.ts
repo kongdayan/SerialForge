@@ -12,6 +12,7 @@ export default defineConfig({
     format: 'iife',
   },
   build: {
+    copyPublicDir: false,
     outDir: 'dist-single',
     target: 'es2022',
     assetsInlineLimit: 100000000,

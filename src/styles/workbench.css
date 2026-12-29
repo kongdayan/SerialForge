@@ -75,7 +75,8 @@
   .top .link-state.connected {
     color: #3FB950;
   }
-  .top .link-state.fault {
+  .top .link-state.fault,
+  .top .link-state.error {
     color: #F85149;
   }
   .top-meta {
@@ -1763,4 +1764,45 @@
   height: auto;
   padding-block: 3px;
   margin-bottom: 2px;
+}
+
+.top .tc-live {
+  color: #72e191 !important;
+  border-color: #39864e !important;
+}
+.top .tc-live span {
+  display: inline;
+}
+.tc-dialog, .tc-policies {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.tc-dialog > .row {
+  flex-wrap: wrap;
+}
+.tc-policies {
+  border: 1px solid rgb(var(--sf-bezel));
+  padding: 10px;
+  gap: 6px;
+}
+.tc-policies legend {
+  padding-inline: 5px;
+}
+.tc-center {
+  place-items: center;
+}
+.tc-center .tc-gate {
+  width: min(560px, 96%);
+  border: 1px solid rgb(var(--sf-bezel));
+}
+.tc-remote .rail-block {
+  overflow-wrap: anywhere;
+}
+.tc-footer {
+  padding: 4px 10px;
+  color: rgb(var(--sf-muted));
+  border-top: 1px solid rgb(var(--sf-bezel));
+  white-space: nowrap;
 }

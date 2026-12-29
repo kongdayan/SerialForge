@@ -1,3 +1,4 @@
+import type { RemoteViewerSession } from '../../core/tailcat/RemoteViewerSession';
 import { AtCommandLibraryPanel } from '../../features/at-library/AtCommandLibraryPanel';
 import { QuickCommands } from './QuickCommands';
 import { download } from '../../features/files';
@@ -25,18 +26,20 @@ const RecordLine = memo(function RecordLine({
   frame,
   hex,
   timestamp,
+  remote,
   selected,
 }: {
   frame: Frame;
   hex: boolean;
   timestamp: boolean;
   selected: boolean;
+  remote: boolean;
 }) {
   const spans = parseAnsi(frame.text);
   const line = spans.map((s) => s.text).join('');
   const jump = () => update({ jump: { from: 'console', frameId: frame.frameId, time: frame.timestampUs } });
   function bind(start?: number, end = line.length) {
-    if (frame.direction !== 'rx' || !line) return;
+    if (remote || frame.direction !== 'rx' || !line) return;
     if (start === undefined) {
       const numeric = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.exec(line);
       start = line.startsWith('device/')
@@ -61,7 +64,7 @@ const RecordLine = memo(function RecordLine({
     <div data-frame={frame.frameId} className={'log-line ' + frame.kind + (selected ? ' selected' : '')}>
       {timestamp ? (
         <time
-          {...(frame.kind === 'telemetry'
+          {...(!remote && frame.kind === 'telemetry'
             ? {
                 role: 'button',
                 tabIndex: 0,
@@ -77,6 +80,7 @@ const RecordLine = memo(function RecordLine({
           {String(Math.floor(frame.timestampUs / 1000) % 1000).padStart(3, '0')}
         </time>
       ) : (
+        !remote &&
         frame.kind === 'telemetry' && (
           <button title="定位波形" onClick={jump}>
             ↗
@@ -123,7 +127,7 @@ const RecordLine = memo(function RecordLine({
               ))}
         </span>
       )}
-      {frame.direction === 'rx' && line && (
+      {!remote && frame.direction === 'rx' && line && (
         <button className="bind-btn" onClick={() => bind()}>
           绑定属性
         </button>
@@ -258,18 +262,18 @@ function ManualTx() {
     </form>
   );
 }
-export function StreamConsole({ active = true }: { active?: boolean }) {
+export function StreamConsole({ active = true, remote }: { active?: boolean; remote?: RemoteViewerSession }) {
   const [atLibraryOpen, setAtLibraryOpen] = useState(false);
   const [darkTerm, setDarkTerm] = useState(true);
   const [timestamp, setTimestamp] = useState(true);
   const lastTextTab = useRef<Exclude<keyof typeof tabs, 'hex'>>('log');
-  const runtime = useBench((s) => s.runtime);
+  const runtime = useBench((s) => remote ?? s.runtime);
   const [tab, setTab] = useState<keyof typeof tabs>('log');
   const [query, setQuery] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
   const [anchor, setAnchor] = useState(0);
-  const jump = useBench((s) => s.jump);
+  const jump = useBench((s) => (remote ? undefined : s.jump));
   useLayoutEffect(() => {
     if (!active || jump?.from !== 'scope') return;
     const all = runtime.logs.view();
@@ -310,6 +314,7 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
       <RecordLine
         key={frame.frameId}
         frame={frame}
+        remote={!!remote}
         selected={frame.frameId === jump?.frameId}
         timestamp={timestamp}
         hex={tab === 'hex'}
@@ -324,13 +329,15 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
   return (
     <section hidden={!active} className={'console pane' + (darkTerm ? ' dark-term' : '')}>
       <div className="row console-options">
-        <button
-          className="at-toggle"
-          aria-pressed={atLibraryOpen}
-          onClick={() => setAtLibraryOpen(!atLibraryOpen)}
-        >
-          AT 指令库
-        </button>
+        {!remote && (
+          <button
+            className="at-toggle"
+            aria-pressed={atLibraryOpen}
+            onClick={() => setAtLibraryOpen(!atLibraryOpen)}
+          >
+            AT 指令库
+          </button>
+        )}
         <label className="row">
           <input
             type="checkbox"
@@ -439,18 +446,27 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
               }
             }}
           >
+            {remote && !remote.welcome?.disclosure.sanitizedTerminal && (
+              <p className="p-3">{remote.welcome ? '主机未开启终端文本分享' : '正在等待主机数据…'}</p>
+            )}
             <div className="relative font-mono sf-num" style={{ height: totalCount * height }}>
               <div className="absolute min-w-full w-max" style={{ top: start * height }}>
                 {rows}
               </div>
             </div>
           </div>
-          <QuickCommands onOpenLibrary={() => setAtLibraryOpen(true)} />
-          <ManualTx />
+          {remote ? (
+            <footer className="tc-footer">只读远程终端 · 硬件发送已物理隔离</footer>
+          ) : (
+            <>
+              <QuickCommands onOpenLibrary={() => setAtLibraryOpen(true)} />
+              <ManualTx />
+            </>
+          )}
         </div>
-        {atLibraryOpen && (
+        {!remote && atLibraryOpen && (
           <AtCommandLibraryPanel
-            canSend={runtime.state === 'connected' && !runtime.readOnly}
+            canSend={runtime.state === 'connected' && 'readOnly' in runtime && !runtime.readOnly}
             onClose={() => setAtLibraryOpen(false)}
           />
         )}

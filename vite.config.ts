@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   base: './',
+  define: { __SERIALFORGE_SINGLEFILE__: 'false' },
   plugins: [react()],
   worker: {
     format: 'es',

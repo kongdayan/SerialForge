@@ -4,6 +4,8 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
   if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') {
     return;
   }
@@ -16,7 +18,8 @@ self.addEventListener('fetch', (event) => {
       headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
       headers.set('Cross-Origin-Opener-Policy', 'same-origin');
       headers.set('Cross-Origin-Resource-Policy', 'same-origin');
-      return new Response(response.body, {
+      const nullBody = [101, 204, 205, 304].includes(response.status);
+      return new Response(nullBody ? null : response.body, {
         status: response.status,
         statusText: response.statusText,
         headers,

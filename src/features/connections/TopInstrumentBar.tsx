@@ -1,7 +1,9 @@
+import { LiveShareModal } from '../tailcat/LiveShareModal';
+import { activeShare } from '../../core/tailcat/TailcatShareHost';
 import { FactoryQcModal } from '../automation/FactoryQcModal';
 import { CapabilityDiagnosticsModal } from './CapabilityDiagnosticsModal';
 import { useState } from 'react';
-import { Sun, Moon, ClipboardCheck, ScanLine, Code, Download } from 'lucide-react';
+import { Sun, Moon, ClipboardCheck, ScanLine, Code, Download, Share2 } from 'lucide-react';
 import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
 
 export const stateLabels = {
@@ -15,12 +17,13 @@ function rate(value: number) {
   return value >= 1024 ? (value / 1024).toFixed(1) + ' KB/s' : value + ' B/s';
 }
 export function TopInstrumentBar() {
-  const [tool, setTool] = useState<'script' | 'diagnostics'>();
+  const [tool, setTool] = useState<'script' | 'diagnostics' | 'share'>();
   const close = () => setTool(undefined);
 
   const { runtime, theme, index, count } = useBench();
   useRefresh(200);
   const m = runtime.metrics;
+  const live = activeShare?.stage === 'active' ? activeShare : undefined;
   return (
     <>
       <header className="top font-mono">
@@ -49,11 +52,7 @@ export function TopInstrumentBar() {
                     className="channel-dot"
                     style={{
                       backgroundColor:
-                        st === 'connected'
-                          ? '#2EA043'
-                          : st === 'fault'
-                            ? '#F85149'
-                            : '#8B949E',
+                        st === 'connected' ? '#2EA043' : st === 'fault' ? '#F85149' : '#8B949E',
                     }}
                   />
                   S{i + 1}
@@ -110,6 +109,15 @@ export function TopInstrumentBar() {
           <span>自动脚本</span>
         </button>
         <button
+          className={live ? 'top-btn tc-live' : 'top-btn'}
+          title="实时分享"
+          aria-label={live ? undefined : '实时分享'}
+          onClick={() => setTool('share')}
+        >
+          <Share2 />
+          <span>{live ? '分享中 · S' + (live.slotIndex + 1) + ' (' + live.online + '/3)' : '实时分享'}</span>
+        </button>
+        <button
           className="top-btn"
           aria-label="能力诊断"
           title="能力诊断"
@@ -152,6 +160,7 @@ export function TopInstrumentBar() {
           {theme === 'dark' ? <Sun /> : <Moon />}
         </button>
       </header>
+      {tool === 'share' && <LiveShareModal close={close} />}
       {tool === 'script' && <FactoryQcModal close={close} />}
       {tool === 'diagnostics' && <CapabilityDiagnosticsModal close={close} />}
     </>
