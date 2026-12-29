@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  [data-theme='dark'] {
+    color-scheme: dark;
+    /* Obsidian Bench Chassis */
+    --sf-chassis: 11 13 16;      /* #0B0D10 */
+    --sf-well: 17 21 27;         /* #11151B */
+    --sf-panel: 22 27 35;        /* #161B23 */
+    --sf-elevated: 29 36 46;     /* #1D242E */
+    --sf-bezel: 38 47 60;        /* #262F3C */
+    /* Silkscreen Ink Hierarchy */
+    --sf-ink: 230 237 243;       /* #E6EDF3 */
+    --sf-muted: 139 149 165;     /* #8B95A5 */
+    --sf-subtle: 92 103 120;     /* #5C6778 */
+    /* Precision Signal Traces */
+    --sf-cyan: 34 211 238;       /* #22D3EE — Primary RX / Active Trace */
+    --sf-amber: 245 158 11;      /* #F59E0B — TX Pulse / Draft / Trigger */
+    --sf-emerald: 16 185 129;    /* #10B981 — Synced / Link Locked */
+    --sf-vermilion: 239 68 68;   /* #EF4444 — CRC Fault / Timeout / Alert */
+  }
+
+  [data-theme='light'] {
+    color-scheme: light;
+    /* Daylight Factory Lab Matte Chassis */
+    --sf-chassis: 242 245 249;   /* #F2F5F9 */
+    --sf-well: 255 255 255;      /* #FFFFFF */
+    --sf-panel: 247 249 252;     /* #F7F9FC */
+    --sf-elevated: 236 241 247;  /* #ECF1F7 */
+    --sf-bezel: 207 216 227;     /* #CFD8E3 */
+    /* High-Contrast Daylight Ink */
+    --sf-ink: 15 23 42;          /* #0F172A */
+    --sf-muted: 82 96 117;       /* #526075 */
+    --sf-subtle: 125 138 158;    /* #7D8A9E */
+    /* Daylight Calibrated Signals */
+    --sf-cyan: 2 132 199;        /* #0284C7 */
+    --sf-amber: 217 119 6;       /* #D97706 */
+    --sf-emerald: 5 150 105;     /* #059669 */
+    --sf-vermilion: 220 38 38;   /* #DC2626 */
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: rgb(var(--sf-bezel));
+  }
+}
+
+/* Precision tabular numerals — zero horizontal jitter under 60-120Hz updates */
+.sf-num,
+.font-mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: 'tnum' 1, 'zero' 1;
+}
+
+/* Instrument hairline scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgb(var(--sf-chassis));
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--sf-bezel));
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--sf-subtle));
+}
+
+/* Tactile split-pane resizer rail */
+.sf-resizer-x {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.sf-resizer-x:hover,
+.sf-resizer-x[data-dragging='true'] {
+  background: rgb(var(--sf-cyan) / 0.55);
+}
+
+.sf-resizer-y {
+  height: 4px;
+  cursor: row-resize;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.sf-resizer-y:hover,
+.sf-resizer-y[data-dragging='true'] {
+  background: rgb(var(--sf-cyan) / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
