@@ -547,3 +547,98 @@
     font-size: 11px;
   }
 }
+@layer components {
+  .lab {
+    @apply rounded-lg border border-bezel bg-panel text-ink shadow-xl;
+    margin: auto;
+    width: min(880px, 96vw);
+    max-height: 92dvh;
+    overflow: auto;
+  }
+  .lab.compact {
+    width: min(440px, 94vw);
+  }
+  .lab::backdrop {
+    background: rgb(3 8 15 / 0.68);
+  }
+  .lab-tabs {
+    flex-wrap: wrap;
+  }
+  .lab-tabs select {
+    width: auto;
+    max-width: 100%;
+  }
+  .lab-grid {
+    @apply grid gap-px bg-bezel border-t border-bezel;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lab-grid section {
+    @apply p-4 bg-panel flex flex-col gap-3;
+  }
+  .lab-grid label span {
+    min-width: 5em;
+  }
+  .lab pre {
+    @apply bg-well rounded-md p-3 font-mono border border-bezel leading-relaxed;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lab-export {
+    max-height: 54vh;
+    overflow: auto;
+  }
+  .bind-btn {
+    @apply bg-transparent text-cyan border-0;
+    font-size: 11px;
+    height: 21px;
+    opacity: 0.65;
+  }
+  .log-line:hover .bind-btn,
+  .bind-btn:focus-visible {
+    opacity: 1;
+  }
+  .file-control:not(.row) {
+    @apply flex items-center justify-center rounded-md border border-bezel bg-elevated text-ink cursor-pointer px-2 relative;
+    min-height: 31px;
+  }
+  .file-control input[type='file'] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .file-control:has(:disabled) {
+    opacity: 0.44;
+    cursor: default;
+  }
+  .file-control:focus-within {
+    outline: 2px solid rgb(var(--sf-cyan));
+  }
+  progress {
+    accent-color: rgb(var(--sf-cyan));
+    height: 5px;
+  }
+  .model-head .segment button {
+    padding-inline: 4px;
+  }
+  .channel-pills {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top .pill {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 680px) {
+  .lab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-tabs {
+    gap: 4px;
+  }
+  .lab-tabs button {
+    font-size: 11px;
+  }
+}

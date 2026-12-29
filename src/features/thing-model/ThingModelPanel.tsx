@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Boxes, Code2, Eye, EyeOff, Play, RotateCcw, Braces } from 'lucide-react';
-import { smartScaleProfile as profile } from '../../profiles/builtin/smartScaleProfile';
+
 import type { Attribute, Dialect, Operation, Value } from '../../profiles/schema/openThingSchema';
 import { configure, dispatch, draft, select, update, useBench, useRefresh } from '../../stores/workbench';
 import { defaults } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { Priority } from '../../core/transaction/TxScheduler';
 
-const dialects = { at: 'AT', kv: '冒号 KV', cli: 'CLI', ndjson: 'NDJSON' };
+const dialects = { at: 'AT', kv: '冒号 KV', cli: 'CLI', ndjson: 'NDJSON', hex: 'HEX' };
 const groups = {
   all: '全部',
   weight: '称重',
@@ -26,7 +26,7 @@ function TxButton({ id, op }: { id: string; op: Operation }) {
   const preview = () => select(selection);
   return (
     <button
-      disabled={runtime.state !== 'connected'}
+      disabled={runtime.readOnly || runtime.state !== 'connected'}
       onFocus={preview}
       onMouseEnter={preview}
       onClick={() => dispatch(selection)}
@@ -65,7 +65,12 @@ function Editor({ a }: { a: Attribute }) {
               onFocus={focus}
               value={fields[f.key] ?? ''}
               maxLength={f.maxLength}
-              onChange={(e) => draft(a.id, { ...fields, [f.key]: e.target.value })}
+              onChange={(e) =>
+                draft(a.id, {
+                  ...fields,
+                  [f.key]: f.type === 'number' && e.target.value ? Number(e.target.value) : e.target.value,
+                })
+              }
             />
             {f.secret && (
               <button aria-label={show ? '隐藏密码' : '显示密码'} onClick={() => setShow(!show)}>
@@ -80,7 +85,7 @@ function Editor({ a }: { a: Attribute }) {
   const numeric = a.type === 'number';
   const change = (text: string, slider = false) => {
     draft(a.id, numeric && text !== '' ? Number(text) : text);
-    if (slider && live && runtime.state === 'connected')
+    if (slider && live && !runtime.readOnly && runtime.state === 'connected')
       dispatch({ id: a.id, operation: 'set' }, Priority.Live);
   };
   return (
@@ -109,7 +114,7 @@ function Editor({ a }: { a: Attribute }) {
         value={typeof value === 'object' ? '' : (value ?? '')}
         onChange={(e) => change(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && runtime.state === 'connected') {
+          if (e.key === 'Enter' && !runtime.readOnly && runtime.state === 'connected') {
             e.preventDefault();
             dispatch({ id: a.id, operation: 'set' });
           }
@@ -144,7 +149,7 @@ function AttributeCard({ a }: { a: Attribute }) {
           <span className="text-muted">上报 </span>
           <b className="font-mono sf-num">{display(state.reportedValue)}</b> {a.unit}
         </div>
-        <TxButton id={a.id} op="get" />
+        {a.access.includes('get') && <TxButton id={a.id} op="get" />}
         {writable && <TxButton id={a.id} op="set" />}
       </div>
       {state.txStatus === 'pending' && state.pendingValue !== undefined && (
@@ -154,7 +159,7 @@ function AttributeCard({ a }: { a: Attribute }) {
   );
 }
 export function ThingModelPanel() {
-  const { runtime, dialect, templates, live } = useBench();
+  const { runtime, dialect, templates, live, profile } = useBench();
   const [group, setGroup] = useState('all');
   const [open, setOpen] = useState(false);
   useRefresh();
@@ -164,6 +169,9 @@ export function ThingModelPanel() {
         <Boxes />
         物模型
         <span className="spacer" />
+        <button className="accent" onClick={() => update({ playground: true })}>
+          协议实验室
+        </button>
         <button aria-expanded={open} onClick={() => setOpen(!open)}>
           <Code2 />
           编辑模板
@@ -217,9 +225,18 @@ export function ThingModelPanel() {
       <div className="card-scroll" key={group}>
         {(group === 'all' || group === 'weight') && (
           <div className="row justify-between text-muted">
-            <span>{group === 'all' ? '15 项属性 · 5 个动作' : '称重参数'}</span>
+            <span>
+              {group === 'all'
+                ? profile.attributes.length + ' 项属性 · ' + profile.actions.length + ' 个动作'
+                : '称重参数'}
+            </span>
             <label className="row">
-              <input type="checkbox" checked={live} onChange={(e) => update({ live: e.target.checked })} />
+              <input
+                type="checkbox"
+                disabled={runtime.readOnly}
+                checked={live}
+                onChange={(e) => update({ live: e.target.checked })}
+              />
               滑块实时发送
             </label>
           </div>
@@ -246,9 +263,9 @@ export function ThingModelPanel() {
                 <TxButton id={a.id} op="exec" />
               </div>
               <div className="id font-mono">
-        {a.id}
-        {a.legacyId !== a.id && <span className="opacity-60"> · {a.legacyId}</span>}
-      </div>
+                {a.id}
+                {a.legacyId !== a.id && <span className="opacity-60"> · {a.legacyId}</span>}
+              </div>
             </article>
           ))}
       </div>
@@ -256,14 +273,18 @@ export function ThingModelPanel() {
   );
 }
 export function PreviewBar() {
-  const { preview, invalid, eol } = useBench();
+  const { preview, invalid, eol, dialect, profile } = useBench();
   const masked = preview?.previewText !== preview?.redactedPreviewText;
+  const activeDialect = (preview?.dialect ?? dialect).toUpperCase();
   return (
     <footer className="preview bg-panel">
       <strong className="row text-amber">
         <Braces />
         TX 预览
       </strong>
+      <span className="pill font-mono">
+        {activeDialect} · {activeDialect === 'HEX' ? 'BINARY' : profile.encoding.toUpperCase()}
+      </span>
       {preview ? (
         <>
           <code className="text-ink">
@@ -275,7 +296,7 @@ export function PreviewBar() {
       ) : (
         <span className="text-amber grow">{invalid}</span>
       )}
-      <span className="font-mono text-muted">{eol}</span>
+      <span className="font-mono text-muted">{preview?.dialect === 'hex' ? 'NONE' : eol}</span>
     </footer>
   );
 }

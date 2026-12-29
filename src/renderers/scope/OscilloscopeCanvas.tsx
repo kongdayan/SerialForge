@@ -1,12 +1,12 @@
+import { ScopeTrace } from './ScopeTrace';
 import { useEffect, useRef, useState } from 'react';
 import { Activity, Layers, Rows3, Pause, Play, Trash2 } from 'lucide-react';
 import { useBench } from '../../stores/workbench';
-import { smartScaleProfile } from '../../profiles/builtin/smartScaleProfile';
+import type { Channel } from '../../profiles/schema/openThingSchema';
 import type { RingBuffer } from '../../core/telemetry/RingBuffer';
 
-const channels = smartScaleProfile.channels;
 type Point = { x: number; y: number };
-function palette(canvas: HTMLCanvasElement) {
+function palette(canvas: HTMLCanvasElement, channels: Channel[]) {
   const style = getComputedStyle(canvas);
   const color = (name: string) => 'rgb(' + style.getPropertyValue('--sf-' + name) + ')';
   return {
@@ -20,6 +20,7 @@ function palette(canvas: HTMLCanvasElement) {
 function render(
   ctx: CanvasRenderingContext2D,
   ring: RingBuffer,
+  channels: Channel[],
   w: number,
   h: number,
   seconds: number,
@@ -27,6 +28,7 @@ function render(
   activeIndices: number[],
   hover: Point | null,
   theme: ReturnType<typeof palette>,
+  traces: ScopeTrace[],
 ) {
   const left = w < 480 ? 94 : 122,
     right = w - 12,
@@ -93,15 +95,9 @@ function render(
     const channel = channels[c]!;
     const color = theme.colors[c]!,
       y = lane * slotIndex;
-    let min = Infinity,
-      max = -Infinity;
-    for (let i = first; i < ring.total; i++) {
-      const value = ring.get(i, c);
-      if (value !== undefined) {
-        min = Math.min(min, value);
-        max = Math.max(max, value);
-      }
-    }
+    const segments = traces[c]!.build(ring, c, first, width);
+    const min = Math.min(...segments.map((s) => s.min)),
+      max = Math.max(...segments.map((s) => s.max));
     const current = ring.get(inspect, c);
     const mid = y + lane / 2;
     const pad = w < 480 ? 9 : 15;
@@ -120,22 +116,16 @@ function render(
     const range = Math.max(max - min, 0.01);
     const mapY = (n: number) =>
       (overlay ? 0 : y) + (overlay ? bottom : lane) * (0.5 - (0.72 * (n - (max + min) / 2)) / range);
-    ctx.beginPath();
-    let started = false;
-    for (let i = first; i < ring.total; i++) {
-      const v = ring.get(i, c);
-      if (v === undefined) {
-        started = false;
-        continue;
-      }
-      if (started) ctx.lineTo(xAt(i), mapY(v));
-      else ctx.moveTo(xAt(i), mapY(v));
-      started = true;
+    const path = new Path2D();
+    const scaleY = (-0.72 * (overlay ? bottom : lane)) / range;
+    for (const part of segments) {
+      const x = left + ((part.origin - start) * width) / (seconds * 1e6);
+      path.addPath(part.path, new DOMMatrix([width / seconds, 0, 0, scaleY, x, mapY(0)]));
     }
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.55;
     ctx.lineJoin = 'round';
-    ctx.stroke();
+    ctx.stroke(path);
     if (!overlay && lane > 78) {
       label(max.toFixed(channel.precision), left + 5, y + 12, theme.muted, 10);
       label(min.toFixed(channel.precision), left + 5, y + lane - 4, theme.muted, 10);
@@ -170,6 +160,7 @@ function render(
 }
 export function OscilloscopeCanvas() {
   const runtime = useBench((s) => s.runtime);
+  const channels = runtime.profile.channels;
   const theme = useBench((s) => s.theme);
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
@@ -194,12 +185,13 @@ export function OscilloscopeCanvas() {
     return () => window.removeEventListener('keydown', key);
   }, []);
   useEffect(() => {
-    frozen.current = null;
+    frozen.current = runtime.freeze(false);
     setPaused(false);
-  }, [runtime]);
+    setVisibleMask(channels.map(() => true));
+  }, [runtime, channels]);
   useEffect(() => {
-    if (paused) frozen.current ??= runtime.ring.snapshot();
-    else frozen.current = null;
+    if (paused) frozen.current ??= runtime.freeze(true);
+    else frozen.current = runtime.freeze(false);
     const el = canvas.current!,
       ctx = el.getContext('2d');
     if (!ctx) return;
@@ -209,7 +201,8 @@ export function OscilloscopeCanvas() {
       raf = 0,
       last = -1,
       lastHover: Point | null = null;
-    const colors = palette(el);
+    const traces = channels.map(() => new ScopeTrace());
+    const colors = palette(el, channels);
     function resize() {
       dpr = window.devicePixelRatio || 1;
       w = el.clientWidth;
@@ -225,7 +218,7 @@ export function OscilloscopeCanvas() {
       if (w > 130 && h > 100 && (last !== ring.total || lastHover !== pointer.current)) {
         last = ring.total;
         lastHover = pointer.current;
-        render(ctx, ring, w, h, seconds, overlay, activeIndices, lastHover, colors);
+        render(ctx, ring, channels, w, h, seconds, overlay, activeIndices, lastHover, colors, traces);
       }
       raf = requestAnimationFrame(frame);
     };
@@ -237,7 +230,7 @@ export function OscilloscopeCanvas() {
       observer.disconnect();
       cancelAnimationFrame(raf);
     };
-  }, [runtime, paused, seconds, overlay, theme, visibleMask]);
+  }, [runtime, paused, seconds, overlay, theme, visibleMask, channels]);
   return (
     <section className="scope pane">
       <h2>
@@ -256,10 +249,7 @@ export function OscilloscopeCanvas() {
                 })
               }
             >
-              <span
-                className="channel-dot"
-                style={{ backgroundColor: `rgb(var(--sf-${ch.color}))` }}
-              />
+              <span className="channel-dot" style={{ backgroundColor: `rgb(var(--sf-${ch.color}))` }} />
               {ch.name}
             </button>
           ))}
@@ -276,7 +266,7 @@ export function OscilloscopeCanvas() {
           </button>
         </div>
         <select aria-label="时间窗口" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
-          {[5, 15, 30, 60].map((n) => (
+          {[1, 5, 15, 30, 60, 120, 300].map((n) => (
             <option key={n} value={n}>
               {n} s
             </option>

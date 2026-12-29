@@ -9,7 +9,7 @@ export default defineConfig({
   },
   plugins: [react(), viteSingleFile()],
   worker: {
-    format: 'es',
+    format: 'iife',
   },
   build: {
     outDir: 'dist-single',

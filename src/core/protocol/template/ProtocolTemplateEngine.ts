@@ -1,3 +1,5 @@
+import { compileBinary } from './binary';
+import { type Encoding, encodeText, TextCodec } from '../encoding/textCodec';
 import type {
   Action,
   Attribute,
@@ -13,6 +15,11 @@ export const defaults: Record<Dialect, DialectConfig['templates']> = {
   at: { get: 'AT+{{key}}?', set: 'AT+{{key}}={{value}}', exec: 'AT+{{key}}' },
   kv: { get: '{{legacyId}}?', set: '{{legacyId}}={{value}}', exec: '{{legacyId}}' },
   cli: { get: 'get {{id}}', set: 'set {{id}} {{value}}', exec: 'exec {{id}}' },
+  hex: {
+    get: 'AA 55 01 {{u16be reg}} {{crc16_modbus}}',
+    set: 'AA 55 02 {{u16be reg}} {{utf8 jsonValue}} {{crc16_modbus}}',
+    exec: 'AA 55 03 {{u16be reg}} {{crc16_modbus}}',
+  },
   ndjson: {
     get: '{"op":"get","id":"{{id}}","seq":{{seq}}}',
     set: '{"op":"set","id":"{{id}}","value":{{jsonValue}},"seq":{{seq}}}',
@@ -38,6 +45,7 @@ export interface CompileOptions {
   value?: Value;
   dialect: Dialect;
   templates?: Partial<DialectConfig['templates']>;
+  encoding?: Encoding;
   eol?: Eol;
   seq?: number;
   timestamp?: number;
@@ -49,7 +57,7 @@ export function redact(text: string) {
   if (/(?:CWJAP|WIFI[_.]CONFIG)\s*=\s*(?!\{)|\bset\s+wifi\.config\s/i.test(text))
     return 'wifi.config ' + MASK;
   return text.replace(
-    /((?:["']?\b(?:pwd|password|passwd|psk)["']?)\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|[^\r\n]*)/gi,
+    /((?:["']?\b(?:pwd|password|passwd|psk|secret|token|api[_-]?key)["']?)\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|[^\r\n]*)/gi,
     (_, key: string) => key + '"' + MASK + '"' + (_.endsWith(')') ? ')' : ''),
   );
 }
@@ -72,14 +80,14 @@ function packet(
     byteLength: bytes.length,
   });
 }
-const encoder = new TextEncoder();
-export function compileManual(text: string, mode: 'ASCII' | 'HEX', eol: Eol) {
+
+export function compileManual(text: string, mode: 'ASCII' | 'HEX', eol: Eol, encoding: Encoding = 'utf-8') {
   if (!text.length) throw Error('请输入命令');
   if (text.length > 196608) throw Error('单次发送不能超过 64 KiB');
   const bytes =
-    mode === 'HEX' ? appendEolBytes(parseHexBytes(text), eol) : encoder.encode(appendEol(text, eol));
+    mode === 'HEX' ? appendEolBytes(parseHexBytes(text), eol) : encodeText(appendEol(text, eol), encoding);
   if (bytes.length > 65536) throw Error('单次发送不能超过 64 KiB');
-  const preview = new TextDecoder().decode(bytes);
+  const preview = new TextCodec(mode === 'HEX' ? 'utf-8' : encoding).decode(bytes, false);
   return packet(bytes, preview, redact(preview));
 }
 
@@ -157,6 +165,7 @@ export class ProtocolTemplateEngine {
     value,
     dialect,
     templates,
+    encoding = 'utf-8',
     eol = 'CRLF',
     seq = 1,
     timestamp = Date.now(),
@@ -176,7 +185,7 @@ export class ProtocolTemplateEngine {
         );
       } else validate(value, attribute, attribute.name);
     } else value = undefined;
-    const ast = parseTemplate(item.tx?.[operation] ?? templates?.[operation] ?? defaults[dialect][operation]);
+    const source = item.tx?.[operation] ?? templates?.[operation] ?? defaults[dialect][operation];
     const masked =
       typeof value === 'object'
         ? Object.freeze(
@@ -188,19 +197,37 @@ export class ProtocolTemplateEngine {
             ),
           )
         : value;
-    const render = (v?: Value) => {
+    const variables = (v?: Value) => {
       const vars = new Map<string, unknown>(Object.entries(typeof v === 'object' ? v : {}));
       const base = {
         id: item.id,
         key: item.key,
         legacyId: item.legacyId,
         value: v,
-        jsonValue: v,
+        reg: item.reg,
+        jsonValue: dialect === 'hex' ? JSON.stringify(v) : v,
         seq,
         timestamp,
         eol: '',
       };
       for (const [k, x] of Object.entries(base)) vars.set(k, x);
+      return vars;
+    };
+    if (dialect === 'hex') {
+      const bytes = compileBinary(source, variables(value));
+      const preview = formatHexBytes(bytes);
+      const sensitive =
+        typeof value === 'object' && fields.some((f) => f.secret && Object.hasOwn(value!, f.key));
+      return packet(bytes, preview, sensitive ? MASK : preview, {
+        id: item.id,
+        operation,
+        dialect,
+        pendingValue: masked,
+      });
+    }
+    const ast = parseTemplate(source);
+    const render = (v?: Value) => {
+      const vars = variables(v);
       if (dialect === 'ndjson') return appendEol(jsonTemplate(ast, vars), eol);
       const result = ast
         .map((n) => {
@@ -227,7 +254,7 @@ export class ProtocolTemplateEngine {
       return appendEol(result, eol);
     };
     const preview = render(value);
-    const bytes = encoder.encode(preview);
+    const bytes = encodeText(preview, encoding);
     if (bytes.length > 65536) throw Error('单次发送不能超过 64 KiB');
     const requestSeq = dialect === 'ndjson' ? JSON.parse(preview.replace(/[\r\n\0]+$/, '')).seq : undefined;
     if (requestSeq !== undefined && !Number.isSafeInteger(requestSeq)) throw Error('seq 必须是安全整数');

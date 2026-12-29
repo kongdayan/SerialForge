@@ -1,3 +1,4 @@
+import { PollControls, ProtocolOptions, ReplayControls, RecordControls } from './SessionTools';
 import {
   Cable,
   Unplug,
@@ -137,7 +138,7 @@ function ScaleBench({ connected }: { connected: boolean }) {
   useRefresh(33);
   const load = simulator.loadGrams;
   const tare = { id: 'weight.tare', operation: 'exec' } as const;
-  const weight = runtime.items['weight.value']!.reportedValue;
+  const weight = runtime.items['weight.value']?.reportedValue;
   return (
     <section className="rail-block">
       <h3>
@@ -190,7 +191,7 @@ export function LeftRail() {
   const connected = runtime.state === 'connected';
   const busy = runtime.state === 'connecting' || runtime.state === 'closing';
   const idle = runtime.state === 'disconnected';
-  const { parseErrors, droppedSamples } = runtime.metrics;
+  const { parseErrors, droppedSamples, memoryBudgetUsedBytes, memoryBudgetLimitBytes } = runtime.metrics;
   return (
     <aside className="rail pane">
       <h2>
@@ -206,10 +207,12 @@ export function LeftRail() {
               value={source}
               onChange={(e) => changeSource(e.target.value as Source)}
             >
-              <option value="simulator">100 Hz 智能称重仿真器</option>
+              <option value="simulator">{simulator.label}</option>
               <option value="serial">Web Serial</option>
+              <option value="replay">录制回放 · Replay &amp; 故障注入</option>
             </select>
           </label>
+          {source === 'replay' && <ReplayControls />}
           {source === 'serial' && <SerialOptions key={runtime.sessionEpoch} connected={connected} />}
           <button
             className={idle ? 'primary' : 'unplug'}
@@ -217,40 +220,62 @@ export function LeftRail() {
             onClick={() => run(() => (idle ? runtime.connect(settings) : runtime.disconnect()))}
           >
             {idle ? <Plug /> : <Unplug />}
-            {busy ? '请稍候' : idle ? '连接设备' : runtime.state === 'fault' ? '关闭故障端口' : '断开连接'}
+            {busy
+              ? '请稍候'
+              : idle
+                ? source === 'replay'
+                  ? '载入回放'
+                  : '连接设备'
+                : runtime.state === 'fault'
+                  ? '关闭故障端口'
+                  : '断开连接'}
           </button>
           {runtime.state === 'fault' && <div className="text-vermilion">{runtime.lastError}</div>}
         </section>
-        {source === 'simulator' && <ScaleBench connected={connected} />}
-        <section className="rail-block">
-          <h3>
-            <SlidersHorizontal />
-            请求控制
-          </h3>
-          <label className="row justify-between">
-            帧间隔 (ms)
-            <input
-              className="short"
-              type="number"
-              min="0"
-              max="5000"
-              defaultValue={runtime.interFrameDelayMs}
-              key={source}
-              onChange={(e) => {
-                runtime.interFrameDelayMs = Math.min(5000, Math.max(0, +e.target.value));
-              }}
-            />
-          </label>
-          <button disabled={!connected} onClick={pollAll}>
-            <RefreshCw />
-            全部查询 · Poll All
-          </button>
-        </section>
+        {source !== 'replay' && <ProtocolOptions />}
+        {source === 'simulator' && !runtime.readOnly && runtime.items['weight.value'] && (
+          <ScaleBench connected={connected} />
+        )}
+        {!runtime.readOnly && (
+          <section className="rail-block">
+            <h3>
+              <SlidersHorizontal />
+              请求控制
+            </h3>
+            <label className="row justify-between">
+              帧间隔 (ms)
+              <input
+                className="short"
+                type="number"
+                min="0"
+                max="5000"
+                defaultValue={runtime.interFrameDelayMs}
+                key={source}
+                onChange={(e) => {
+                  runtime.interFrameDelayMs = Math.min(5000, Math.max(0, +e.target.value));
+                }}
+              />
+            </label>
+            <button disabled={!connected} onClick={pollAll}>
+              <RefreshCw />
+              全部查询 · Poll All
+            </button>
+            <PollControls />
+          </section>
+        )}
+        <RecordControls key={source} />
         <section className="rail-block">
           <h3>
             <Radio />
             链路诊断
           </h3>
+          <div className="row justify-between text-muted">
+            缓冲区{' '}
+            <b>
+              {(memoryBudgetUsedBytes / 1048576).toFixed(1)} / {memoryBudgetLimitBytes / 1048576} MiB
+            </b>
+          </div>
+          <progress className="w-full" max={memoryBudgetLimitBytes} value={memoryBudgetUsedBytes} />
           <div className="row text-muted justify-between">
             解析错误 <b className={parseErrors ? 'text-vermilion' : ''}>{parseErrors}</b>
           </div>

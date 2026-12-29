@@ -1,12 +1,35 @@
+import { synthesizeRxTemplate } from '../../core/protocol/matcher/TypedRxMatcher';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Terminal, ArrowDownToLine, SendHorizontal, Trash2 } from 'lucide-react';
-import { configure, dispatch, select, useBench, useRefresh } from '../../stores/workbench';
+import { update, message, configure, dispatch, select, useBench, useRefresh } from '../../stores/workbench';
 import { formatHexAsciiColumns } from '../../core/protocol/hex';
 import { EOL, type Eol } from '../../core/protocol/eol';
 import type { Frame } from '../../core/protocol/demux/BoundedStreamDemuxer';
 const tabs = { all: '全部', log: '仅业务日志', telemetry: '仅遥测', hex: 'HEX + ASCII' };
 const height = 24;
 const RecordLine = memo(function RecordLine({ frame, hex }: { frame: Frame; hex: boolean }) {
+  const line = frame.text.replace(/[\x00-\x1f\x7f]/g, '');
+  function bind(start?: number, end = line.length) {
+    if (frame.direction !== 'rx' || !line) return;
+    if (start === undefined) {
+      const numeric = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.exec(line);
+      start = line.startsWith('device/')
+        ? 7
+        : line.startsWith('Connected to ')
+          ? 13
+          : line.startsWith('+')
+            ? line.indexOf(':') + 1
+            : line.includes('=')
+              ? line.lastIndexOf('=') + 1
+              : (numeric?.index ?? 0);
+    }
+    try {
+      const template = synthesizeRxTemplate(line, { start, end });
+      update({ binding: { line, template, id: frame.id } });
+    } catch (e) {
+      message(e);
+    }
+  }
   const cols = hex ? formatHexAsciiColumns(frame.rawBytes) : null;
   return (
     <div className={'log-line ' + frame.kind}>
@@ -27,7 +50,25 @@ const RecordLine = memo(function RecordLine({ frame, hex }: { frame: Frame; hex:
           <span>{cols.ascii}</span>
         </>
       ) : (
-        <span>{frame.text.replace(/[\x00-\x1f\x7f]/g, '')}</span>
+        <span
+          onMouseUp={(e) => {
+            const sel = window.getSelection();
+            if (!sel?.rangeCount || sel.isCollapsed) return;
+            const range = sel.getRangeAt(0);
+            if (
+              range.startContainer === e.currentTarget.firstChild &&
+              range.endContainer === range.startContainer
+            )
+              bind(range.startOffset, range.endOffset);
+          }}
+        >
+          {line}
+        </span>
+      )}
+      {frame.direction === 'rx' && line && (
+        <button className="bind-btn" onClick={() => bind()}>
+          绑定属性
+        </button>
       )}
     </div>
   );
@@ -46,7 +87,7 @@ function ManualTx() {
         e.preventDefault();
         if (!('manual' in selection)) select({ manual: true });
         const packet = useBench.getState().preview;
-        if (!packet || runtime.state !== 'connected') return;
+        if (!packet || runtime.readOnly || runtime.state !== 'connected') return;
         dispatch({ manual: true });
         if (packet.previewText === packet.redactedPreviewText) {
           history.current = [...history.current.filter((s) => s !== manual), manual].slice(-50);
@@ -88,7 +129,9 @@ function ManualTx() {
       </select>
       <button
         className="primary"
-        disabled={!manual || runtime.state !== 'connected' || ('manual' in selection && !preview)}
+        disabled={
+          runtime.readOnly || !manual || runtime.state !== 'connected' || ('manual' in selection && !preview)
+        }
       >
         <SendHorizontal />
         发送

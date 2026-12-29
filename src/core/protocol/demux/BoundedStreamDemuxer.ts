@@ -1,7 +1,11 @@
-import type { Channel, Value } from '../../../profiles/schema/openThingSchema';
+import { TextCodec } from '../encoding/textCodec';
+import { RxRules } from '../matcher/RxRules';
+import type { Captures } from '../matcher/TypedRxMatcher';
+import { fireWater, JustFloatParser } from './vofa';
+import type { Channel, Value, OpenThingProfile } from '../../../profiles/schema/openThingSchema';
 import { smartScaleProfile } from '../../../profiles/builtin/smartScaleProfile';
 import { nowUs } from '../../transport/types';
-import { redact } from '../template/ProtocolTemplateEngine';
+import { MASK, redact } from '../template/ProtocolTemplateEngine';
 
 export interface Frame {
   frameId: number;
@@ -16,9 +20,11 @@ export interface Frame {
   seq?: number;
   ack?: boolean;
   parseError?: boolean;
+  unsolicited?: boolean;
+  captures?: Captures;
 }
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+
 function lookup(obj: unknown, path: string) {
   for (const key of path.split('.')) {
     if (!obj || typeof obj !== 'object' || !Object.hasOwn(obj, key)) return;
@@ -76,7 +82,24 @@ export class BoundedStreamDemuxer {
   private overflow = false;
   private cr = false;
   private nextId = 1;
-  constructor(private channels = smartScaleProfile.channels) {}
+  private channels: Channel[];
+  private codec: TextCodec;
+  private rules: RxRules;
+  private floats?: JustFloatParser;
+  private csv: boolean;
+  pendingId?: string;
+  constructor(input: Channel[] | OpenThingProfile = smartScaleProfile) {
+    const profile = Array.isArray(input) ? { ...smartScaleProfile, channels: input } : input;
+    this.channels = profile.channels;
+    this.codec = new TextCodec(profile.encoding);
+    this.rules = new RxRules([...profile.attributes, ...profile.actions]);
+    this.csv = profile.enabledDemuxers.includes('firewater');
+    if (profile.enabledDemuxers.includes('justfloat'))
+      this.floats = new JustFloatParser(profile.justFloatChannels ?? 4);
+  }
+  setRules(profile: OpenThingProfile) {
+    this.rules = new RxRules([...profile.attributes, ...profile.actions]);
+  }
   record(
     direction: Frame['direction'],
     text: string,
@@ -95,6 +118,8 @@ export class BoundedStreamDemuxer {
     };
   }
   reset() {
+    this.floats?.reset();
+    this.codec.reset();
     this.length = 0;
     this.cr = false;
     this.overflow = false;
@@ -106,19 +131,58 @@ export class BoundedStreamDemuxer {
     const bytes = new Uint8Array(this.length + tail.length);
     bytes.set(this.line.subarray(0, this.length));
     bytes.set(tail, this.length);
-    const text = decoder.decode(bytes.subarray(0, this.length));
+    let text: string;
+    try {
+      text = this.codec.decode(bytes.subarray(0, this.length));
+    } catch {
+      this.reset();
+      return { ...this.record('event', '无效 ASCII 字节', undefined, time, 'error'), parseError: true };
+    }
     const overflow = this.overflow;
     this.reset();
     if (overflow)
       return { ...this.record('event', '帧超过 64 KiB，已丢弃', undefined, time, 'error'), parseError: true };
     const frame = this.record('rx', text, bytes, time);
-    return Object.assign(frame, parse(frame.text.trim(), this.channels));
+    if (frame.text !== text) {
+      const safe = frame.text.replaceAll(MASK, '********');
+      frame.rawBytes = this.codec.encode(safe + String.fromCharCode(...tail));
+    }
+    const csv = this.csv ? fireWater(frame.text, this.channels) : undefined;
+    if (csv) return Object.assign(frame, { kind: 'telemetry' as const, samples: csv });
+    Object.assign(frame, parse(frame.text.trim(), this.channels));
+    this.rules.apply(frame, this.pendingId);
+    return frame;
   }
   flush(time = nowUs()) {
     return this.cr || this.length ? [this.finish(this.cr ? [13] : [], time)] : [];
   }
   push(input: Uint8Array, time = nowUs()) {
     const out: Frame[] = [];
+    if (this.floats) {
+      const { values, errors } = this.floats.push(input);
+      const n = this.floats.channels;
+      if (errors)
+        out.push({
+          ...this.record('event', 'JustFloat 帧尾错误 × ' + errors, undefined, time, 'error'),
+          parseError: true,
+        });
+      for (let i = 0; i < values.length; i += n) {
+        const samples: Record<string, number> = {};
+        const bytes = new Uint8Array((n + 1) * 4),
+          view = new DataView(bytes.buffer);
+        for (let c = 0; c < n; c++) {
+          const value = values[i + c]!;
+          view.setFloat32(c * 4, value, true);
+          if (Number.isFinite(value) && this.channels[c]) samples[this.channels[c]!.id] = value;
+        }
+        view.setFloat32(n * 4, Infinity, true);
+        out.push({
+          ...this.record('rx', 'JustFloat', bytes, time - 20 * ((values.length - i) / n - 1), 'telemetry'),
+          samples,
+        });
+      }
+      return out;
+    }
     for (const b of input) {
       if (this.cr) {
         out.push(this.finish(b === 10 ? [13, 10] : [13], time));

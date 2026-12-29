@@ -1,4 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  ProtocolPlaygroundModal,
+  BindAttributeModal,
+} from '../features/protocol-playground/ProtocolPlaygroundModal';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Boxes, Cable, Terminal, X } from 'lucide-react';
 import { TopInstrumentBar } from '../features/connections/TopInstrumentBar';
 import { LeftRail } from '../features/connections/LeftRail';
@@ -14,6 +18,8 @@ const views = [
   ['model', '物模型', Boxes],
 ] as const;
 export function App() {
+  const lab = useBench((s) => s.playground);
+  const binding = useBench((s) => s.binding);
   const theme = useBench((s) => s.theme);
   const source = useBench((s) => s.source);
   const error = useBench((s) => s.error);
@@ -22,6 +28,16 @@ export function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        update((s) => ({ playground: !s.playground }));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   function divider(side: 'left' | 'right' | 'height') {
     return (
       <div
@@ -65,6 +81,8 @@ export function App() {
         <ThingModelPanel key={source} />
       </div>
       <PreviewBar />
+      {lab && <ProtocolPlaygroundModal />}
+      {binding && <BindAttributeModal />}
       <nav>
         {views.map(([key, title, Icon]) => (
           <button key={key} aria-pressed={key === view} onClick={() => setView(key)}>

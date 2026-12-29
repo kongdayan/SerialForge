@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const dialectSchema = z.enum(['at', 'kv', 'cli', 'ndjson']);
+export const dialectSchema = z.enum(['at', 'kv', 'cli', 'ndjson', 'hex']);
 export const eolSchema = z.enum(['CRLF', 'LF', 'CR', 'NUL', 'NONE']);
 const template = z.string().min(1).max(4096);
 const templates = z.object({ get: template, set: template, exec: template });
@@ -28,6 +28,7 @@ const transaction = z
 const item = z.object({
   id: identifier,
   key: identifier,
+  reg: z.number().int().min(0).max(65535).optional(),
   legacyId: z.string().min(1),
   name: z.string().min(1),
   group: z.string(),
@@ -35,9 +36,10 @@ const item = z.object({
   transaction,
   rx: z
     .object({
-      response: z.string().optional(),
-      success: z.string().optional(),
-      error: z.string().optional(),
+      unsolicited: template.optional(),
+      response: template.optional(),
+      success: template.optional(),
+      error: template.optional(),
       telemetry: z.object({ format: z.literal('json'), path: identifier }).optional(),
     })
     .optional(),
@@ -70,11 +72,13 @@ export const openThingSchema = z
     id: identifier,
     name: z.string(),
     dialect: dialectSchema,
-    encoding: z.literal('utf-8'),
+    encoding: z.enum(['utf-8', 'ascii', 'gbk']),
+    templates: z.record(dialectSchema, templates).optional(),
+    justFloatChannels: z.number().int().min(1).max(32).optional(),
     eol: eolSchema,
     enabledDemuxers: z.array(z.string()),
-    attributes: z.array(attributeSchema),
-    actions: z.array(actionSchema),
+    attributes: z.array(attributeSchema).max(512),
+    actions: z.array(actionSchema).max(512),
     channels: z.array(channelSchema).min(1).max(32),
   })
   .refine(

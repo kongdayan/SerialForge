@@ -66,7 +66,7 @@ export function migrateLegacyProfile(attributes = legacyAttributes, actions = le
     encoding: 'utf-8',
     enabledDemuxers: ['ndjson', 'line-matcher'],
     channels,
-    attributes: attributes.map((a) => {
+    attributes: attributes.map((a, index) => {
       const base = common(a, a.cmd === 'attr:wifi.config');
       const { id } = base;
       const channel = channels.find((c) => c.attributeId === id);
@@ -75,6 +75,7 @@ export function migrateLegacyProfile(attributes = legacyAttributes, actions = le
       const numeric = channel || units[id] || config?.inputType === 'number';
       return {
         ...base,
+        reg: index + 1,
         access: a.method,
         type: wifi ? 'composite' : numeric ? 'number' : 'string',
         unit: channel?.unit ?? units[id],
@@ -91,6 +92,6 @@ export function migrateLegacyProfile(attributes = legacyAttributes, actions = le
           : undefined,
       };
     }),
-    actions: actions.map((a) => common(a, true)),
+    actions: actions.map((a, index) => ({ ...common(a, true), reg: attributes.length + index + 1 })),
   });
 }

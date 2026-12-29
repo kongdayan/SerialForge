@@ -82,8 +82,8 @@ export abstract class TransportBase {
     this.state = state;
     this.states.emit(state);
   }
-  protected receive(bytes: Uint8Array) {
-    this.chunks.emit({ bytes, sessionEpoch: this.epoch, hostRxTimeUs: nowUs() });
+  protected receive(bytes: Uint8Array, hostRxTimeUs = nowUs()) {
+    this.chunks.emit({ bytes, sessionEpoch: this.epoch, hostRxTimeUs });
   }
   protected report(error: unknown) {
     this.errors.emit({

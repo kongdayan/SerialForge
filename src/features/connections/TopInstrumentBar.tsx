@@ -1,4 +1,4 @@
-import { Activity, Download, Sun, Moon, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Activity, Download, Sun, Moon, ArrowDownLeft, ArrowUpRight, FlaskConical } from 'lucide-react';
 import { useBench, useRefresh, update } from '../../stores/workbench';
 
 export const stateLabels = {
@@ -46,8 +46,20 @@ export function TopInstrumentBar() {
         <span>
           队列 <b>{m.txQueueDepth}</b>
         </span>
+        <span>
+          缓冲 <b>{(m.memoryBudgetUsedBytes / 1048576).toFixed(1)} MiB</b>
+        </span>
       </div>
       <div className="spacer" />
+      <button
+        aria-label="打开协议实验室"
+        title="协议实验室 (⌘K / Ctrl+K)"
+        className="accent"
+        onClick={() => update({ playground: true })}
+      >
+        <FlaskConical />
+        <span>协议沙盒 · ⌘K</span>
+      </button>
       <a
         className="offline"
         aria-label="下载离线版"

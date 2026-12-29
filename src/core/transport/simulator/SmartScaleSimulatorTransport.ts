@@ -1,8 +1,9 @@
+import { crc16Modbus } from '../../protocol/checksum/crc';
+import { TextCodec } from '../../protocol/encoding/textCodec';
 import { smartScaleProfile as profile } from '../../../profiles/builtin/smartScaleProfile';
 import type { Attribute, Action, Dialect, Operation, Value } from '../../../profiles/schema/openThingSchema';
 import { TransportBase, type ITransportAdapter, type TransportConnectOptions } from '../types';
 
-const encoder = new TextEncoder();
 const mac = 'A0:B7:65:FE:12:04',
   ip = '192.168.31.104';
 const items: (Attribute | Action)[] = [...profile.attributes, ...profile.actions];
@@ -49,7 +50,12 @@ function decode(line: string): Command {
 export class SmartScaleSimulatorTransport extends TransportBase implements ITransportAdapter {
   readonly id = 'scale';
   readonly kind = 'simulator';
-  readonly label = '100 Hz 智能称重仿真器';
+  highSpeed = false;
+  fireWater = false;
+  codec = new TextCodec();
+  get label() {
+    return this.highSpeed ? '50 kHz JustFloat' : '100 Hz 智能称重仿真器';
+  }
   readonly capabilities = {
     baudChangeMode: 'unsupported',
     canControlSignals: false,
@@ -61,6 +67,7 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
   } as const;
   private timer?: ReturnType<typeof setInterval>;
   private seq = 0;
+  private lastBurst = 0;
   private mass = 0;
   private velocity = 0;
   private tare = 0;
@@ -83,7 +90,9 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     'sleep.threshold': 60000,
   };
   private send(line: string) {
-    this.receive(encoder.encode(line + '\r\n'));
+    if (this.highSpeed) return;
+    const text = this.codec.encoding === 'ascii' ? line.replaceAll('·', '-') : line;
+    this.receive(this.codec.encode(text + '\r\n'));
   }
   async connect({ sessionEpoch = this.epoch + 1 }: TransportConnectOptions = {}) {
     if (this.state !== 'disconnected') throw Error('仿真器已连接');
@@ -91,6 +100,11 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     this.epoch = sessionEpoch;
     this.seq = 0;
     this.transition('connected');
+    if (this.highSpeed) {
+      this.lastBurst = performance.now();
+      this.timer = setInterval(() => this.burst(), 10);
+      return;
+    }
     this.send('device/' + mac);
     this.send(
       'Connecting to WiFi (ssid=' + (this.values['wifi.config'] as { ssid: string }).ssid + ', pwd=********)',
@@ -107,6 +121,24 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     if (!Number.isFinite(grams)) throw Error('无效载荷');
     this.loadGrams = Math.max(0, this.loadGrams + grams);
     this.send('Load cell · ' + this.loadGrams + ' g');
+  }
+  private burst() {
+    // Account for timer jitter without replaying minutes of data after a suspended tab.
+    const now = performance.now();
+    const due = Math.floor((now - this.lastBurst) * 50);
+    if (due < 1) return;
+    this.lastBurst += due / 50;
+    const bytes = new Uint8Array(Math.min(5000, due) * 20),
+      data = new DataView(bytes.buffer);
+    for (let i = 0; i < bytes.length; i += 20) {
+      const t = this.seq++ / 50000;
+      data.setFloat32(i, 500 + 100 * Math.sin(t * 2 * Math.PI * 5), true);
+      data.setFloat32(i + 4, 25 + Math.sin(t * 2 * Math.PI * 13), true);
+      data.setFloat32(i + 8, (t * 3) % 1 < 0.5 ? 45 : 65, true);
+      data.setFloat32(i + 12, 400 + 100 * ((t * 7) % 1), true);
+      data.setFloat32(i + 16, Infinity, true);
+    }
+    this.receive(bytes);
   }
   private sample() {
     // Semi-implicit Euler, 10 ms per step, underdamped load cell.
@@ -125,6 +157,7 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     const humi = round(51.8 + 1.4 * sin(2.2 * t + 0.3) + 0.22 * sin(7 * t) + 0.06 * Math.random());
     const light = round(438 + 58 * sin(3 * t) + 15 * sin(10 * t) + 6 * Math.random());
     Object.assign(this.values, { 'weight.value': value, 'temp.value': temp, 'humi.value': humi });
+    if (this.fireWater) return this.send('scale: ' + [value, temp, humi, light].join(', '));
     this.send(
       JSON.stringify({
         seq: this.seq,
@@ -163,14 +196,14 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
         break;
     }
   }
-  private handle(line: string) {
+  private handle(line: string, binary?: Command) {
     if (line === 'AT') {
       this.send('OK');
       return;
     }
     let command: Command | undefined;
     try {
-      command = decode(line);
+      command = binary ?? decode(line);
       const { op, key, dialect, seq, value } = command;
       const item = items.find(
         (i) =>
@@ -223,7 +256,26 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
   async write(payload: Uint8Array, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (this.state !== 'connected') throw Error('仿真器未连接');
-    const text = new TextDecoder().decode(payload);
+    if (this.highSpeed) throw Error('JustFloat 压测仅接收');
+    if (payload[0] === 0xaa && payload[1] === 0x55) {
+      const body = payload.subarray(0, -2);
+      const item = items.find((i) => i.reg === ((payload[3]! << 8) | payload[4]!));
+      const op = ([undefined, 'get', 'set', 'exec'] as const)[payload[2]!];
+      if (
+        !op ||
+        !item ||
+        body.length < 5 ||
+        (op !== 'set' && body.length !== 5) ||
+        !crc16Modbus(body).every((b, i) => payload[body.length + i] === b)
+      ) {
+        this.send('ERROR:Invalid frame or CRC');
+        return;
+      }
+      const value = op === 'set' ? parseValue(new TextDecoder().decode(body.subarray(5))) : undefined;
+      this.handle('', { dialect: 'hex', key: item.id, op, value });
+      return;
+    }
+    const text = this.codec.decode(payload, false);
     for (const line of text.split(/[\r\n\0]+/)) if (line.trim()) this.handle(line.trim());
   }
 }

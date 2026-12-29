@@ -1,15 +1,26 @@
+import { EnvelopePyramid } from './EnvelopePyramid';
 import type { Frame } from '../protocol/demux/BoundedStreamDemuxer';
 
 export class RingBuffer {
   readonly timestamps: Float64Array;
   readonly validity: Uint32Array;
   readonly values: Float32Array[];
+  readonly pyramid: EnvelopePyramid;
+  get byteLength() {
+    return (
+      this.timestamps.byteLength +
+      this.validity.byteLength +
+      this.values.length * this.capacity * 4 +
+      this.pyramid.byteLength
+    );
+  }
   total = 0;
   constructor(
     readonly channels: string[],
     readonly capacity = 12000,
   ) {
     if (channels.length > 32 || capacity < 1) throw Error('无效环形缓冲区配置');
+    this.pyramid = new EnvelopePyramid(this);
     this.timestamps = new Float64Array(capacity);
     this.validity = new Uint32Array(capacity);
     this.values = channels.map(() => new Float32Array(capacity));
@@ -29,15 +40,33 @@ export class RingBuffer {
     if (this.validity[i]! & (1 << channel)) return this.values[channel]![i];
   }
   push(time: number, samples: Record<string, number>) {
-    const i = this.total++ % this.capacity;
+    this.append(time, samples);
+  }
+  pushBatch(endUs: number, values: Float32Array, stride: number, periodUs = 20) {
+    const start = Math.max(
+      endUs - (values.length / stride - 1) * periodUs,
+      this.length ? this.time(this.total - 1) + periodUs : -Infinity,
+    );
+    for (let i = 0; i < values.length; i += stride)
+      this.append(start + (i / stride) * periodUs, undefined, values, i, stride);
+  }
+  private append(
+    time: number,
+    samples?: Record<string, number>,
+    batch?: Float32Array,
+    offset = 0,
+    stride = 0,
+  ) {
+    const index = this.total++,
+      i = index % this.capacity;
     this.timestamps[i] = time;
     let mask = 0;
     for (let c = 0; c < this.channels.length; c++) {
-      const n = samples[this.channels[c]!];
-      if (n !== undefined && Number.isFinite(n)) {
-        this.values[c]![i] = n;
-        mask |= 1 << c;
-      }
+      const n = samples ? samples[this.channels[c]!] : c < stride ? batch![offset + c] : undefined;
+      const value = n == null ? NaN : Math.fround(n);
+      this.values[c]![i] = value;
+      if (Number.isFinite(value)) mask |= 1 << c;
+      this.pyramid.push(index, c, value);
     }
     this.validity[i] = mask;
   }
@@ -53,6 +82,7 @@ export class RingBuffer {
   }
   snapshot() {
     const copy = new RingBuffer(this.channels, this.capacity);
+    copy.pyramid.copyFrom(this.pyramid);
     copy.total = this.total;
     copy.timestamps.set(this.timestamps);
     copy.validity.set(this.validity);
@@ -91,10 +121,14 @@ class FrameIndex {
 }
 export class FrameStore {
   private bytes = 0;
+  get byteLength() {
+    return this.bytes;
+  }
   private indexes: Record<LogFilter, FrameIndex>;
   constructor(
     readonly capacity = 20000,
     readonly byteLimit = 8 * 1024 * 1024,
+    private accountText = false,
   ) {
     this.indexes = {
       all: new FrameIndex(capacity),
@@ -108,15 +142,20 @@ export class FrameStore {
   private category(f: Frame) {
     return this.indexes[f.kind === 'telemetry' ? 'telemetry' : 'log'];
   }
+  private size(f: Frame) {
+    // Charge UTF-16 and per-record overhead when sharing the global data budget.
+    return f.rawBytes.length + (this.accountText ? 2 * f.text.length + 160 : 0);
+  }
   push(f: Frame) {
+    const size = this.size(f);
     const { all } = this.indexes;
-    if (f.rawBytes.length > this.byteLimit) return;
-    while (all.length >= this.capacity || this.bytes + f.rawBytes.length > this.byteLimit) {
+    if (size > this.byteLimit) return;
+    while (all.length >= this.capacity || this.bytes + size > this.byteLimit) {
       const old = all.shift();
       this.category(old).shift();
-      this.bytes -= old.rawBytes.length;
+      this.bytes -= this.size(old);
     }
-    this.bytes += f.rawBytes.length;
+    this.bytes += size;
     all.push(f);
     this.category(f).push(f);
   }
