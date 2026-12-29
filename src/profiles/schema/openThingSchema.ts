@@ -69,6 +69,7 @@ export const channelSchema = z.object({
 export const openThingSchema = z
   .object({
     schemaVersion: z.literal(2),
+    version: z.string().min(1).optional(),
     id: identifier,
     name: z.string(),
     dialect: dialectSchema,

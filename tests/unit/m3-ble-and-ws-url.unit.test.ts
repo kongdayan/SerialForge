@@ -17,14 +17,14 @@ describe('M3 BLE UUID Normalizer & WebSocket Mixed-Content Security Guard', () =
     expect(checkBridgeUrl('ws://127.0.0.1:8787', 'https:')).toBe('ws://127.0.0.1:8787/');
     expect(checkBridgeUrl('ws://localhost:8787', 'https:')).toBe('ws://localhost:8787/');
     expect(checkBridgeUrl('ws://[::1]:8787', 'https:')).toBe('ws://[::1]:8787/');
-    expect(checkBridgeUrl('wss://192.168.31.104:8443/serial', 'https:')).toBe(
-      'wss://192.168.31.104:8443/serial',
+    expect(checkBridgeUrl('wss://192.168.1.100:8443/serial', 'https:')).toBe(
+      'wss://192.168.1.100:8443/serial',
     );
 
     // Non-loopback ws:// from an HTTPS GitHub Pages origin must be blocked with clear guidance
-    expect(() => checkBridgeUrl('ws://192.168.31.104:8787', 'https:')).toThrow(/Mixed Content/);
+    expect(() => checkBridgeUrl('ws://192.168.1.100:8787', 'https:')).toThrow(/Mixed Content/);
     // HTTP / file: local origin allows LAN ws://
-    expect(checkBridgeUrl('ws://192.168.31.104:8787', 'http:')).toBe('ws://192.168.31.104:8787/');
+    expect(checkBridgeUrl('ws://192.168.1.100:8787', 'http:')).toBe('ws://192.168.1.100:8787/');
 
     // Reject non-websocket schemes, embedded credentials, and URL fragments
     expect(() => checkBridgeUrl('https://127.0.0.1:8787', 'https:')).toThrow(/有效的 ws/);

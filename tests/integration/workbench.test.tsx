@@ -30,15 +30,15 @@ afterEach(async () => {
 });
 it('passes the displayed packet to the writer and keeps passwords out of the rendered preview and console', async () => {
   const spy = vi.spyOn(runtime.transport, 'write');
-  fireEvent.click(screen.getByRole('tab', { name: '设备参数与物模型' }));
+  fireEvent.click(screen.getByRole('tab', { name: '参数与指令表' }));
   fireEvent.click(screen.getByText('NDJSON'));
   fireEvent.click(screen.getByText('网络'));
-  const ssid = screen.getByLabelText('SSID');
-  fireEvent.change(ssid, { target: { value: '工作台 "A",5G' } });
-  const password = screen.getByLabelText('密码');
+  const node = screen.getByLabelText('节点ID');
+  fireEvent.change(node, { target: { value: '工作台 "A",01' } });
+  const password = screen.getByLabelText('访问密钥');
   fireEvent.change(password, { target: { value: 'never-visible9' } });
   expect(password.getAttribute('type')).toBe('password');
-  const write = within(ssid.closest('article')!).getByText('写入');
+  const write = within(node.closest('article')!).getByText('写入');
   fireEvent.mouseEnter(write);
   const packet = useBench.getState().preview!;
   expect(screen.getByRole('contentinfo').textContent).toContain(MASK);
@@ -47,7 +47,7 @@ it('passes the displayed packet to the writer and keeps passwords out of the ren
   fireEvent.click(write);
   await act(() => vi.advanceTimersByTimeAsync(120));
   expect(spy.mock.calls[0]![0]).toEqual(packet.bytes);
-  expect(runtime.items['wifi.config']!.reportedValue).toEqual({ ssid: '工作台 "A",5G' });
+  expect(runtime.items['net.auth']!.reportedValue).toEqual({ node: '工作台 "A",01' });
   expect(document.body.textContent).not.toContain('never-visible9');
 });
 it('sends HEX manually, restores history, virtualizes rows and handles pause and theme controls', async () => {

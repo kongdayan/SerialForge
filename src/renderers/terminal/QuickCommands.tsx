@@ -6,14 +6,14 @@ import { dispatch, useBench } from '../../stores/workbench';
 
 export type QuickSlot = { name: string; mode: 'ASCII' | 'HEX'; text: string; eol?: Eol };
 const limit = 64;
-export const QUICK_COMMANDS_STORAGE_KEY = 'serialforge.quickCommands.v1';
+export const QUICK_COMMANDS_STORAGE_KEY = 'serialforge.quickCommands.v2';
 
 export const defaultQuickSlots: QuickSlot[] = [
   { name: 'AT 测试', mode: 'ASCII', text: 'AT' },
-  { name: '读取重量', mode: 'ASCII', text: 'AT+WEIGHT_VALUE?' },
-  { name: '去皮清零', mode: 'ASCII', text: 'AT+WEIGHT_TARE' },
-  { name: '查询WiFi', mode: 'ASCII', text: 'AT+WIFI_IP?' },
-  { name: '读取温度', mode: 'ASCII', text: 'AT+TEMP_VALUE?' },
+  { name: '查询版本', mode: 'ASCII', text: 'AT+VER?' },
+  { name: '查询通道1', mode: 'ASCII', text: 'AT+CH1_VAL?' },
+  { name: '查询节点IP', mode: 'ASCII', text: 'AT+NET_IP?' },
+  { name: '连通自检', mode: 'ASCII', text: 'AT+PING' },
   { name: 'HEX 读寄存器示例', mode: 'HEX', text: 'AA 55 01 00 01 BD D4' },
 ];
 

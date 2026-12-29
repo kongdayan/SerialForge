@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { SessionRuntime } from '../../src/core/session/SessionRuntime';
-import { SmartScaleSimulatorTransport } from '../../src/core/transport/simulator/SmartScaleSimulatorTransport';
-import { smartScaleProfile as profile } from '../../src/profiles/builtin/smartScaleProfile';
+import { GenericSerialSimulatorTransport } from '../../src/core/transport/simulator/GenericSerialSimulatorTransport';
+import { genericSerialProfile as profile } from '../../src/profiles/builtin/genericSerialProfile';
 import {
   ProtocolTemplateEngine,
   compileManual,
@@ -12,43 +12,49 @@ import { TxScheduler, Priority } from '../../src/core/transaction/TxScheduler';
 import type { Value } from '../../src/profiles/schema/openThingSchema';
 
 const engine = new ProtocolTemplateEngine();
-const wifi = profile.attributes.find((i) => i.id === 'wifi.config')!;
+const auth = profile.attributes.find((i) => i.id === 'net.auth')!;
 const values: Record<string, Value> = {
-  'weight.scale': 1.25,
-  'weight.offset': -5.5,
-  'sleep.threshold': 12500,
-  'wifi.config': { ssid: '楼 "A", lab \\5G', pwd: 'p,a"ss\\word1' },
-  'server.ip': '10.1.2.3',
-  'server.name': 'lab.example',
-  'sys.loglevel': 'DEBUG',
+  'ch1.gain': 1.25,
+  'ch1.limit': -5.5,
+  'uart.period': 50,
+  'net.auth': { node: '楼 "A", lab \\01', token: 'p,a"ss\\word1' },
+  'net.ip': '10.1.2.3',
 };
 afterEach(() => vi.useRealTimers());
-it('migrates every legacy command with a unique clean id and safe actions', () => {
-  expect(profile.attributes).toHaveLength(15);
-  expect(profile.attributes.filter((a) => a.access.includes('set'))).toHaveLength(7);
-  expect(profile.actions).toHaveLength(5);
-  expect(JSON.stringify(profile)).not.toContain('#TODO');
+it('defines four channels, eight attributes and two non-retryable actions', () => {
+  expect(profile).toMatchObject({
+    id: 'generic-uart', version: '2.0.0', dialect: 'at', encoding: 'utf-8', eol: 'CRLF',
+    enabledDemuxers: ['ndjson', 'line-matcher'], justFloatChannels: 4,
+  });
+  expect(profile.channels.map((c) => c.path)).toEqual(['ch1', 'ch2', 'ch3', 'ch4']);
+  expect(profile.attributes.map((a) => a.id)).toEqual([
+    'ch1.value', 'ch1.gain', 'ch1.limit', 'ch2.value', 'uart.period', 'net.ip', 'net.auth', 'sys.ver',
+  ]);
+  expect(profile.attributes.filter((a) => a.access.includes('set')).map((a) => a.id).sort())
+    .toEqual(Object.keys(values).sort());
+  expect(profile.actions.map((a) => a.id)).toEqual(['sys.ping', 'sys.reset']);
+  expect([...profile.attributes, ...profile.actions].map((a) => a.reg)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 16, 17]);
   for (const a of profile.actions) expect(a.transaction).toMatchObject({ retry: 0, idempotent: false });
 });
 describe.each(['at', 'kv', 'cli', 'ndjson'] as const)('%s closed loop', (dialect) => {
   it('boots, samples, sends every operation byte-for-byte and masks credentials', async () => {
     vi.useFakeTimers();
-    const transport = new SmartScaleSimulatorTransport();
+    const transport = new GenericSerialSimulatorTransport();
     const write = vi.spyOn(transport, 'write');
     const runtime = new SessionRuntime(transport, profile, 0);
     await runtime.connect();
     try {
-      expect(runtime.items['wifi.mac']!.reportedValue).toBe('A0:B7:65:FE:12:04');
-      expect(runtime.items['wifi.ip']!.reportedValue).toBe('192.168.31.104');
+      expect(runtime.logs.view().at(0)?.text).toBe('device/00:1A:2B:3C:4D:5E');
+      expect(runtime.logs.view().at(1)?.text).toContain('Auth node=gateway-01, token=');
+      expect(runtime.items['net.ip']!.reportedValue).toBe('192.168.1.100');
       await vi.advanceTimersByTimeAsync(1000);
       expect(runtime.ring.total).toBe(100);
       expect(runtime.ring.validity[99]).toBe(15);
       expect(runtime.metrics.samplesPerSec).toBe(100);
-      transport.injectTestLoad(500);
-      await vi.advanceTimersByTimeAsync(160);
-      expect(runtime.ring.get(115, 0)).toBeGreaterThan(600);
-      await vi.advanceTimersByTimeAsync(2200);
-      expect(runtime.ring.get(335, 0)).toBeCloseTo(500, 0);
+      transport.injectStepPulse();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(runtime.ring.get(100, 0)).toBeCloseTo(5.06);
+      expect(runtime.items['ch1.value']!.reportedValue).toBe(5.06);
       let seq = 0;
       async function send(packet: ReturnType<typeof engine.compile>) {
         const snapshot = packet.bytes;
@@ -69,7 +75,7 @@ describe.each(['at', 'kv', 'cli', 'ndjson'] as const)('%s closed loop', (dialect
             value: values[item.id],
             seq: ++seq,
           });
-          if (item === wifi) {
+          if (item === auth) {
             expect(packet.redactedPreviewText).toContain(MASK);
             expect(packet.redactedPreviewText).not.toContain('word1');
             expect(packet.previewText).toContain('word1');
@@ -79,14 +85,17 @@ describe.each(['at', 'kv', 'cli', 'ndjson'] as const)('%s closed loop', (dialect
         await send(engine.compile({ item, dialect, operation: 'get', seq: ++seq }));
         const reported = runtime.items[item.id]!.reportedValue;
         expect(reported).toBeDefined();
-        if (item === wifi) expect(reported).toEqual({ ssid: '楼 "A", lab \\5G' });
+        if (item === auth) expect(reported).toEqual({ node: '楼 "A", lab \\01' });
         else if (values[item.id] !== undefined) expect(reported).toEqual(values[item.id]);
       }
-      for (const item of [...profile.actions].sort((a) => (a.id === 'weight.tare' ? 1 : -1))) {
+      for (const item of profile.actions) {
         await send(engine.compile({ item, dialect, operation: 'exec', seq: ++seq }));
       }
       await vi.advanceTimersByTimeAsync(100);
-      expect(runtime.items['weight.value']!.reportedValue).toBeCloseTo(0, 0);
+      expect(runtime.ring.total).toBe(111);
+      expect(runtime.items['ch1.value']!.reportedValue).toBeCloseTo(0.64);
+      await send(engine.compile({ item: profile.attributes[1]!, dialect, operation: 'get', seq: ++seq }));
+      expect(runtime.items['ch1.gain']!.reportedValue).toBe(1);
       const logs = runtime.logs.view('log');
       for (let i = 0; i < logs.length; i++) {
         expect(logs.at(i)!.text).not.toContain('word1');
@@ -101,12 +110,12 @@ describe.each(['at', 'kv', 'cli', 'ndjson'] as const)('%s closed loop', (dialect
 });
 it('cancels a pending action, ignores stale callbacks and never retries a side effect', async () => {
   vi.useFakeTimers();
-  const t = new SmartScaleSimulatorTransport();
+  const t = new GenericSerialSimulatorTransport();
   const chunks = vi.spyOn(t, 'onChunk');
   const write = vi.spyOn(t, 'write').mockResolvedValue();
   const s = new SessionRuntime(t, profile, 0);
   await s.connect();
-  const packet = engine.compile({ item: profile.actions[2]!, dialect: 'at', operation: 'exec' });
+  const packet = engine.compile({ item: profile.actions[1]!, dialect: 'at', operation: 'exec' });
   const timeout = expect(s.send(packet)).rejects.toThrow('超时');
   await vi.advanceTimersByTimeAsync(1200);
   await timeout;
@@ -118,9 +127,9 @@ it('cancels a pending action, ignores stale callbacks and never retries a side e
   chunks.mock.calls[0]![0]({
     sessionEpoch: 1,
     hostRxTimeUs: 0,
-    bytes: new TextEncoder().encode('weight.scale=999\r\n'),
+    bytes: new TextEncoder().encode('ch1.gain=999\r\n'),
   });
-  expect(s.items['weight.scale']!.reportedValue).toBeUndefined();
+  expect(s.items['ch1.gain']!.reportedValue).toBeUndefined();
   await s.disconnect();
 });
 it('paces atomic writes and prioritizes terminal input over coalesced sliders and polling', async () => {
@@ -150,7 +159,7 @@ it('paces atomic writes and prioritizes terminal input over coalesced sliders an
 });
 
 it('separates a draft from a pending write and commits only the matching response and acknowledgement', async () => {
-  class Delayed extends SmartScaleSimulatorTransport {
+  class Delayed extends GenericSerialSimulatorTransport {
     async write() {}
     reply(text: string) {
       this.receive(new TextEncoder().encode(text + '\r\n'));
@@ -163,17 +172,17 @@ it('separates a draft from a pending write and commits only the matching respons
     const item = profile.attributes[1]!;
     const state = s.items[item.id]!;
     state.draftValue = 3;
-    t.reply('+WEIGHT_SCALE:1');
+    t.reply('+CH1_GAIN:1');
     const pending = s.send(engine.compile({ item, dialect: 'at', operation: 'set', value: 2 }));
-    t.reply('+WEIGHT_SCALE:2');
+    t.reply('+CH1_GAIN:2');
     expect(state).toMatchObject({ draftValue: 3, pendingValue: 2, reportedValue: 1, txStatus: 'pending' });
     t.reply('ERROR:failed');
     await expect(pending).rejects.toThrow();
     expect(state).toMatchObject({ draftValue: 3, reportedValue: 1, txStatus: 'error' });
     const next = s.send(engine.compile({ item, dialect: 'ndjson', operation: 'set', value: 3, seq: 10 }));
-    t.reply('{"id":"weight.scale","seq":9,"ok":true,"value":20}');
+    t.reply('{"id":"ch1.gain","seq":9,"ok":true,"value":20}');
     expect(state.reportedValue).toBe(1);
-    t.reply('{"id":"weight.scale","seq":10,"ok":true,"value":3}');
+    t.reply('{"id":"ch1.gain","seq":10,"ok":true,"value":3}');
     await next;
     expect(state).toMatchObject({ reportedValue: 3, pendingValue: undefined, txStatus: 'synced' });
   } finally {

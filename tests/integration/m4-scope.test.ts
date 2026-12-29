@@ -91,9 +91,9 @@ it.each([256, 512, 1024, 2048])('recovers 50 Hz with normalized Hann amplitude a
 });
 it('renders SGR foreground and bold only, consuming OSC, DCS, C1 and terminal operations', () => {
   const spans = parseAnsi(
-    '\x1b[0;32mI wifi\x1b[0m\x1b]8;;javascript:evil\x07\x1b[1;91mE\x1b[2J\x1bPsecret\x1b\\\x9b0m!',
+    '\x1b[0;32mI uart\x1b[0m\x1b]8;;javascript:evil\x07\x1b[1;91mE\x1b[2J\x1bPsecret\x1b\\\x9b0m!',
   );
-  expect(spans.map((s) => s.text).join('')).toBe('I wifiE!');
+  expect(spans.map((s) => s.text).join('')).toBe('I uartE!');
   expect(spans[0]?.color).toBeTruthy();
   expect(spans[1]).toMatchObject({ text: 'E', bold: true });
   expect(spans[1]?.color).not.toEqual(spans[0]?.color);

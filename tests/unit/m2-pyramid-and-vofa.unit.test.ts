@@ -4,7 +4,7 @@ import { RingBuffer } from '../../src/core/telemetry/RingBuffer';
 import { EnvelopePyramid } from '../../src/core/telemetry/EnvelopePyramid';
 import { MemoryBudgetManager } from '../../src/core/telemetry/MemoryBudgetManager';
 import { JustFloatParser, fireWater } from '../../src/core/protocol/demux/vofa';
-import { smartScaleProfile } from '../../src/profiles/builtin/smartScaleProfile';
+import { genericSerialProfile } from '../../src/profiles/builtin/genericSerialProfile';
 
 describe('M2 Order-Preserving EnvelopePyramid, MemoryBudgetManager & VOFA+ Parsers', () => {
   it('preserves chronological min/max spike polarity inside L1 pyramid buckets', () => {
@@ -64,13 +64,13 @@ describe('M2 Order-Preserving EnvelopePyramid, MemoryBudgetManager & VOFA+ Parse
     expect(Array.from(res.values)).toEqual([12.5, -3.25]);
 
     // FireWater CSV parsing & AT response exclusion
-    expect(fireWater('sensors: 120.5, 25.4, 60.2, 800', smartScaleProfile.channels)).toEqual({
-      weight: 120.5,
-      temp: 25.4,
-      humi: 60.2,
-      light: 800,
+    expect(fireWater('ch: 120.5, 25.4, 60.2, 800', genericSerialProfile.channels)).toEqual({
+      ch1: 120.5,
+      ch2: 25.4,
+      ch3: 60.2,
+      ch4: 800,
     });
-    expect(fireWater('+WEIGHT_SCALE:1.05', smartScaleProfile.channels)).toBeUndefined();
-    expect(fireWater('ERROR:bad_arg', smartScaleProfile.channels)).toBeUndefined();
+    expect(fireWater('+CH1_GAIN:1.05', genericSerialProfile.channels)).toBeUndefined();
+    expect(fireWater('ERROR:bad_arg', genericSerialProfile.channels)).toBeUndefined();
   });
 });

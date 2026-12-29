@@ -29,7 +29,6 @@ it('shows capability results, current fallback and Android guidance and copies n
   });
   useBench.getState().slot.transports.websocket.options.token = 'never-copy-this';
   render(<App />);
-  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
   fireEvent.click(screen.getByRole('button', { name: '能力诊断' }));
   const dialog = within(screen.getByRole('dialog', { name: '硬件与运行时能力诊断' }));
   for (const item of [
@@ -64,6 +63,10 @@ it('supports six sources, per-session transport panels, experimental warning and
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     });
   expect(within(screen.getByLabelText('传输方式')).getAllByRole('option')).toHaveLength(6);
+  await change('传输方式', 'serial');
+  for (const name of ['DTR', 'RTS', 'Break', 'DTR 脉冲']) {
+    expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+  }
   await change('传输方式', 'usb');
   await change('USB 驱动', 'ftdi');
   expect(screen.getByText(/实验性/)).toBeTruthy();

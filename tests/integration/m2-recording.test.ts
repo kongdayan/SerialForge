@@ -7,7 +7,7 @@ import {
   telemetryCsv,
 } from '../../src/core/recording/SessionRecorder';
 import { ReplayTransport, demoCapture, type Faults } from '../../src/core/transport/replay/ReplayTransport';
-import { smartScaleProfile as profile } from '../../src/profiles/builtin/smartScaleProfile';
+import { genericSerialProfile as profile } from '../../src/profiles/builtin/genericSerialProfile';
 import { encodeProfileHash, decodeProfileHash } from '../../src/profiles/urlCodec';
 import {
   compileManual,
@@ -15,7 +15,7 @@ import {
   defaults,
 } from '../../src/core/protocol/template/ProtocolTemplateEngine';
 import { SessionRuntime } from '../../src/core/session/SessionRuntime';
-import { SmartScaleSimulatorTransport } from '../../src/core/transport/simulator/SmartScaleSimulatorTransport';
+import { GenericSerialSimulatorTransport } from '../../src/core/transport/simulator/GenericSerialSimulatorTransport';
 import { RingBuffer } from '../../src/core/telemetry/RingBuffer';
 
 afterEach(() => vi.useRealTimers());
@@ -37,7 +37,7 @@ it('limits profile expansion, checks schema and shares templates without runtime
   expect(decoded.templates).toEqual(source.templates);
   expect(decoded.attributes[0]!.rx).toEqual(source.attributes[0]!.rx);
   expect(JSON.stringify(decoded)).not.toContain('do-not-share');
-  expect(decoded.attributes.find((a) => a.id === 'wifi.config')!.fields![1]!.secret).toBe(true);
+  expect(decoded.attributes.find((a) => a.id === 'net.auth')!.fields![1]!.secret).toBe(true);
   const compressed = async (s: string) => {
     const stream = new Blob([s]).stream().pipeThrough(new CompressionStream('deflate-raw'));
     return (
@@ -55,11 +55,11 @@ it('limits profile expansion, checks schema and shares templates without runtime
 it.each(['redacted', 'raw'] as const)(
   'round trips %s sessions with RX, TX and events and explicit disclosure only in raw mode',
   async (mode) => {
-    const s = new SessionRuntime(new SmartScaleSimulatorTransport(), profile, 0);
+    const s = new SessionRuntime(new GenericSerialSimulatorTransport(), profile, 0);
     s.recorder.start(profile, mode);
     await s.connect();
-    const item = profile.attributes.find((a) => a.id === 'wifi.config')!;
-    const value = { ssid: 'my lab', pwd: 'very-secret' };
+    const item = profile.attributes.find((a) => a.id === 'net.auth')!;
+    const value = { node: 'my lab', token: 'very-secret' };
     await s.send(new ProtocolTemplateEngine().compile({ item, operation: 'set', dialect: 'at', value }));
     await s.disconnect();
     const capture = s.recorder.capture!;
@@ -67,7 +67,7 @@ it.each(['redacted', 'raw'] as const)(
     const parsed = parseCapture(archive);
     expect(parsed).toEqual(capture);
     const tx = parsed.packets.find((p) => p.direction === 'tx')!;
-    expect(new TextDecoder().decode(tx.bytes).includes(value.pwd)).toBe(mode === 'raw');
+    expect(new TextDecoder().decode(tx.bytes).includes(value.token)).toBe(mode === 'raw');
     expect(parsed.packets.some((p) => p.direction === 'rx')).toBe(true);
     expect(parsed.packets.at(-1)?.direction).toBe('event');
     expect(exportCapture(parsed, 'jsonl').split('\n')).toHaveLength(capture.packets.length);
@@ -76,7 +76,7 @@ it.each(['redacted', 'raw'] as const)(
       r = new SessionRuntime(replay);
     await r.connect();
     while (replay.position < replay.length) replay.step();
-    expect(r.items['wifi.config']?.reportedValue).toEqual({ ssid: 'my lab' });
+    expect(r.items['net.auth']?.reportedValue).toEqual({ node: 'my lab' });
     await r.disconnect();
   },
 );

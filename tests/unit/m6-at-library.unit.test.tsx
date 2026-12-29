@@ -22,8 +22,8 @@ describe('Built-in Bluetooth / BLE AT Command Library Unit Suite', () => {
     vi.restoreAllMocks();
   });
 
-  it('guarantees clean single-line commands, common quick-import presets, and valid categories across all 246 entries', () => {
-    expect(bluetoothAtLibrary.length).toBe(12);
+  it('guarantees clean single-line commands, common quick-import presets, and valid categories across all 218 entries', () => {
+    expect(bluetoothAtLibrary.length).toBe(11);
     let total = 0;
 
     for (const mod of bluetoothAtLibrary) {
@@ -46,13 +46,13 @@ describe('Built-in Bluetooth / BLE AT Command Library Unit Suite', () => {
       }
     }
 
-    expect(total).toBe(246);
+    expect(total).toBe(218);
   });
 
   it('resolves quickEol framing rules accurately for HEX, explicit NONE overrides, and inherited global EOL', () => {
     expect(quickEol({ quick: 'HEX', text: 'AA 55', eol: 'CRLF' }, 'CRLF')).toBe('NONE');
     expect(quickEol({ quick: 'ASCII', text: '+++', eol: 'NONE' }, 'CRLF')).toBe('NONE');
-    expect(quickEol({ quick: 'ASCII', text: 'AT+BLEINIT=2', eol: 'CRLF' }, 'NONE')).toBe('CRLF');
+    expect(quickEol({ quick: 'ASCII', text: 'AT+VER?', eol: 'CRLF' }, 'NONE')).toBe('CRLF');
     expect(quickEol({ quick: 'ASCII', text: 'AT' }, 'LF')).toBe('LF');
   });
 

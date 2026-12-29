@@ -65,7 +65,7 @@ it('streams simultaneously with independent logs, metrics, rings, polling dialec
   await second.runtime.connect();
   active.push(second.runtime);
   configure({ dialect: 'ndjson' });
-  second.slot.transports.simulator.injectTestLoad(500);
+  second.slot.transports.simulator.injectStepPulse();
   await vi.advanceTimersByTimeAsync(1100);
   const [a, b] = active as [SessionRuntime, SessionRuntime];
   expect(a.transport).not.toBe(b.transport);
@@ -76,14 +76,12 @@ it('streams simultaneously with independent logs, metrics, rings, polling dialec
   expect(b.metrics.txBytesPerSec).toBe(0);
   expect(a.ring.total).toBe(110);
   expect(b.ring.total).toBe(110);
-  expect(a.ring).not.toBe(b.ring);
-  expect(b.ring.get(109, 0)).toBeGreaterThan(450);
+  expect(a.ring === b.ring).toBe(false);
+  expect(b.ring.get(109, 0)! - a.ring.get(109, 0)!).toBeCloseTo(5);
   expect(Math.abs(a.ring.get(109, 0)!)).toBeLessThan(1);
   expect(new TextDecoder().decode(write.mock.calls[0]?.[0])).toMatch(/^AT\+/);
-  const logs = (runtime: SessionRuntime) =>
-    Array.from({ length: runtime.logs.view().length }, (_, i) => runtime.logs.view().at(i)?.text).join(' ');
-  expect(logs(b)).toContain('Load cell');
-  expect(logs(a)).not.toContain('Load cell');
+  expect(b.logs.view('telemetry').at(0)?.text).toContain('"ch1":5.06');
+  expect(a.logs.view('telemetry').at(0)?.text).toContain('"ch1":0.06');
   expect(second.manual).toBe('');
   a.clearLogs();
   expect(b.logs.view().length).toBeGreaterThan(0);

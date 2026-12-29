@@ -1,30 +1,8 @@
 import { SessionSwitcher, TransportOptions } from './TransportOptions';
 import { PollControls, ProtocolOptions, ReplayControls, RecordControls } from './SessionTools';
-import {
-  Cable,
-  Unplug,
-  Plug,
-  Scale,
-  RefreshCw,
-  SlidersHorizontal,
-  Radio,
-  RotateCcw,
-  Minus,
-  Plus,
-} from 'lucide-react';
+import { Cable, Unplug, Plug, RefreshCw, SlidersHorizontal, Radio, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import {
-  changeSource,
-  dispatch,
-  pollAll,
-  run,
-  select,
-  update,
-  useBench,
-  useRefresh,
-  type Source,
-} from '../../stores/workbench';
-import type { ResetSequence } from '../../core/transport/serial/WebSerialTransport';
+import { changeSource, pollAll, run, update, useBench, useRefresh, type Source } from '../../stores/workbench';
 import type { SerialOpenOptions } from '../../core/transport/types';
 
 function SerialOptions({ connected }: { connected: boolean }) {
@@ -41,7 +19,6 @@ function SerialOptions({ connected }: { connected: boolean }) {
   const setSignals = (next: typeof signals) => {
     if (useBench.getState().runtime === runtime) update({ signals: next });
   };
-  const [reset, setReset] = useState<ResetSequence>('classic-esp32');
 
   const hardware = source !== 'usb' && settings.flowControl === 'hardware';
   const patch = (changes: Partial<SerialOpenOptions>) => update({ settings: { ...settings, ...changes } });
@@ -123,28 +100,19 @@ function SerialOptions({ connected }: { connected: boolean }) {
       </div>
       {native && (
         <div className="row rail-tight-row">
-          <select
-            aria-label="复位序列"
-            value={reset}
-            onChange={(e) => setReset(e.target.value as ResetSequence)}
-          >
-            <option value="classic-esp32">Classic ESP32</option>
-            <option value="esp-usb-jtag">ESP USB-JTAG</option>
-            <option value="dtr-pulse">DTR Pulse</option>
-          </select>
           <button
-            title="复位"
-            disabled={!connected || (hardware && reset !== 'dtr-pulse')}
+            className="flex-1"
+            disabled={!connected}
             onClick={() =>
               run(async () => {
-                await serial.reset(reset);
-                runtime.timeline('reset', '复位 · ' + reset);
-                setSignals({ ...signals, dtr: false, rts: reset === 'dtr-pulse' ? signals.rts : false });
+                await serial.reset();
+                runtime.timeline('reset', 'DTR 脉冲');
+                setSignals({ ...useBench.getState().signals, dtr: false });
               })
             }
           >
             <RotateCcw />
-            复位
+            DTR 脉冲
           </button>
         </div>
       )}
@@ -158,57 +126,6 @@ function SerialOptions({ connected }: { connected: boolean }) {
         <small>上次关闭耗时 {serial.closeDurationMs.toFixed(1)} ms</small>
       )}
     </>
-  );
-}
-
-function ScaleBench({ connected }: { connected: boolean }) {
-  const {
-    runtime,
-    slot: {
-      transports: { simulator },
-    },
-  } = useBench();
-  useRefresh(50);
-  const load = simulator.loadGrams;
-  const tare = { id: 'weight.tare', operation: 'exec' } as const;
-  const weight = runtime.items['weight.value']?.reportedValue;
-  return (
-    <section className="rail-block scale-compact">
-      <div className="row justify-between">
-        <h3>
-          <Scale />
-          称重实验
-        </h3>
-        <span aria-label={'砝码 ' + load + ' g'} className="row">
-          {load > 0 && <span className="mass font-mono">{load} g</span>}
-          <b className="text-cyan sf-num font-mono">
-            {connected && typeof weight === 'number' ? weight.toFixed(2) : '—'} g
-          </b>
-        </span>
-      </div>
-      <div className="row rail-tight-row">
-        <button className="grow accent" disabled={!connected} onClick={() => simulator.injectTestLoad(500)}>
-          <Plus />
-          500g 放砝码
-        </button>
-        <button
-          title="取下 500g"
-          disabled={!connected || !load}
-          onClick={() => simulator.injectTestLoad(-500)}
-        >
-          <Minus />
-          500g
-        </button>
-        <button
-          disabled={!connected}
-          onMouseEnter={() => select(tare)}
-          onFocus={() => select(tare)}
-          onClick={() => dispatch(tare)}
-        >
-          去皮清零
-        </button>
-      </div>
-    </section>
   );
 }
 
@@ -372,10 +289,6 @@ export function LeftRail() {
         )}
 
         <RecordControls key={source} />
-
-        {source === 'simulator' && !runtime.readOnly && runtime.items['weight.value'] && (
-          <ScaleBench connected={connected} />
-        )}
       </div>
     </aside>
   );

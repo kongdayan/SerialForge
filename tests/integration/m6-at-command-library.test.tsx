@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
 import { bluetoothAtLibrary, searchAtCatalog } from '../../src/core/at/bluetoothAtLibrary';
-import { SmartScaleSimulatorTransport } from '../../src/core/transport/simulator/SmartScaleSimulatorTransport';
+import { GenericSerialSimulatorTransport } from '../../src/core/transport/simulator/GenericSerialSimulatorTransport';
 import {
   appendQuickSlots,
   loadQuickSlots,
@@ -46,12 +46,11 @@ describe('Bluetooth and wireless AT library', () => {
 
   it('includes every module, its command set, framing rules and searchable hardware metadata', () => {
     const modules = Object.fromEntries(bluetoothAtLibrary.map((m) => [m.id, m]));
-    expect(bluetoothAtLibrary).toHaveLength(12);
+    expect(bluetoothAtLibrary).toHaveLength(11);
     expect(Object.fromEntries(bluetoothAtLibrary.map((m) => [m.id, m.commands.length]))).toEqual({
       hm10: 25,
       at09: 24,
       ch9141: 21,
-      'esp-at-ble': 28,
       jdy23: 19,
       jdy33: 24,
       'dx-bt24': 19,
@@ -69,7 +68,6 @@ describe('Bluetooth and wireless AT library', () => {
     expect(modules.hc05).toMatchObject({ defaultBaud: 38400, defaultEol: 'CRLF' });
     expect(commands.filter((cmd) => cmd.eol === 'NONE').map((cmd) => cmd.id)).toEqual([
       'ch9141/AT...',
-      'esp-at-ble/+++',
       'ebyte-e104/+++',
     ]);
     expect(searchAtCatalog(bluetoothAtLibrary, { family: 'classic', query: ' bc417 ' })).toHaveLength(22);
@@ -94,14 +92,14 @@ describe('Bluetooth and wireless AT library', () => {
     expect(dock.queryByText('AT+ROLE?')).toBeNull();
     fireEvent.click(within(dock.getByRole('group', { name: '指令分类' })).getByText('全部'));
     change('搜索 AT 指令', 'CH9141');
-    click('全局搜索全部 12 款模块');
+    click('全局搜索全部 11 款模块');
     expect(dock.getByText('AT+BLEMODE?')).toBeTruthy();
-    change('搜索 AT 指令', 'blescan');
-    expect(dock.getByText('AT+BLESCAN=1,5')).toBeTruthy();
+    change('搜索 AT 指令', 'bleaddr');
+    expect(dock.getByText('AT+BLEADDR')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '实时数据解析' }));
     click('与终端分屏');
     expect(screen.getByLabelText('手动发送')).toBeTruthy();
-    expect(screen.getByLabelText('发送指令 AT+BLESCAN=1,5')).toBeTruthy();
+    expect(screen.getByLabelText('发送指令 AT+BLEADDR')).toBeTruthy();
   });
 
   it('applies recommendations offline, fills editable ASCII with exact EOL, and never sends on fill', async () => {
@@ -129,8 +127,8 @@ describe('Bluetooth and wireless AT library', () => {
     await advance();
     const write = vi.spyOn(runtime.transport, 'write');
     fireEvent.click(screen.getByLabelText('定时发送'));
-    choose('esp-at-ble');
-    click('填入 退出 BLE SPP 透传');
+    choose('ebyte-e104');
+    click('填入 串口进入配置模式');
     preview('+++', 'NONE');
     expect(runtime.cycling).toBe(false);
     await advance(1200);
@@ -152,9 +150,9 @@ describe('Bluetooth and wireless AT library', () => {
     for (const [id, cmd, eol] of [
       ['hm10', 'AT+ROLE?', 'NONE'],
       ['hc05', 'AT+ROLE?', 'CRLF'],
-      ['esp-at-ble', '+++', 'NONE'],
-      ['esp-at-ble', 'AT+BLEINIT=2', 'CRLF'],
-      ['esp-at-ble', 'AT+BLESCAN=1,5', 'CRLF'],
+      ['ebyte-e104', '+++', 'NONE'],
+      ['ebyte-e104', 'AT+VER?', 'CRLF'],
+      ['ebyte-e104', 'AT+MAC?', 'CRLF'],
     ] as const) {
       choose(id);
       fireEvent.click(screen.getByLabelText('发送指令 ' + cmd));
@@ -164,7 +162,7 @@ describe('Bluetooth and wireless AT library', () => {
       preview(text, eol);
     }
     expect(write).toHaveBeenCalledTimes(5);
-    expect(document.querySelector('.terminal-stack')?.textContent).toContain('+BLESCAN:"24:0a:c4:03:f4:d6"');
+    expect(document.querySelector('.terminal-stack')?.textContent).toContain('+MAC:00:1A:2B:3C:4D:5E');
     vi.spyOn(runtime, 'readOnly', 'get').mockReturnValue(true);
     await advance();
     expect((screen.getByLabelText('发送指令 +++') as HTMLButtonElement).disabled).toBe(true);
@@ -218,7 +216,7 @@ describe('Bluetooth and wireless AT library', () => {
   });
 
   it('answers each BLE probe and preserves errors for unknown or malformed commands', async () => {
-    const sim = new SmartScaleSimulatorTransport();
+    const sim = new GenericSerialSimulatorTransport();
     let rx = '';
     sim.onChunk(({ bytes }) => {
       rx += new TextDecoder().decode(bytes);
@@ -226,35 +224,16 @@ describe('Bluetooth and wireless AT library', () => {
     await sim.connect();
     try {
       for (const cmd of [
-        'AT',
-        'AT+VER?',
-        'AT+VERSION',
-        'AT+VERS?',
-        'AT+GMR',
-        'AT+ADDR?',
-        'AT+LADDR',
-        'AT+MAC?',
-        'AT+BLEADDR?',
-        'AT+NAME?',
-        'AT+BLENAME?',
-        'AT+ROLE?',
-        'AT+BAUD?',
-        'AT+UUID?',
-        'AT+CHAR?',
-        'AT+STAT',
-        'AT+BLESTA?',
-        'AT+BLEINIT=2',
-        'AT+BLEINIT?',
-        'AT+BLEADVSTART',
-        'AT+BLESCAN=1,5',
+        'AT', '+++', 'AT...', 'AT+VER', 'AT+VER?', 'AT+VERSION', 'AT+VERSION?', 'AT+VERS?',
+        'AT+ADDR?', 'AT+ADDR', 'AT+LADDR', 'AT+MAC?', 'AT+MAC', 'AT+BLEADDR',
+        'AT+NAME?', 'AT+NAME', 'AT+ROLE?', 'AT+BAUD?', 'AT+UUID?', 'AT+CHAR?', 'AT+STAT', 'AT+BLESTA?',
       ]) {
         rx = '';
         await sim.write(encode(cmd));
         expect(rx, cmd).toMatch(/OK\r\n$/);
-        if (cmd === 'AT+BLEINIT?') expect(rx).toContain('+BLEINIT:2');
         if (cmd === 'AT+VERSION') expect(rx).toContain('SerialForge-Sim-BLE');
       }
-      for (const cmd of ['AT+UNKNOWN', 'AT+BLEINIT=3', 'AT+BLESCAN=oops']) {
+      for (const cmd of ['AT+UNKNOWN', 'AT+CH1_GAIN=0', 'AT+CH1_VAL=5']) {
         rx = '';
         await sim.write(encode(cmd));
         expect(rx).toMatch(/^ERROR:/);

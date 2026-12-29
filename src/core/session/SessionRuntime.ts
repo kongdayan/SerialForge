@@ -1,6 +1,4 @@
 import { CustomExtractorEngine, defaultRules } from '../extractor/CustomExtractorEngine';
-import { ImprovClient } from '../../features/esp/ImprovClient';
-import { encodeImprov } from '../../features/esp/ImprovCodec';
 import type { RecordType } from '../recording/SegmentedCapture';
 import { ProtocolTemplateEngine } from '../protocol/template/ProtocolTemplateEngine';
 import type { Operation } from '../../profiles/schema/openThingSchema';
@@ -9,8 +7,8 @@ import { SessionRecorder } from '../recording/SessionRecorder';
 import { PipelineBridge } from '../../workers/PipelineBridge';
 import type { FloatBatch } from '../protocol/demux/vofa';
 import { TextCodec } from '../protocol/encoding/textCodec';
-import { SmartScaleSimulatorTransport } from '../transport/simulator/SmartScaleSimulatorTransport';
-import { smartScaleProfile } from '../../profiles/builtin/smartScaleProfile';
+import { GenericSerialSimulatorTransport } from '../transport/simulator/GenericSerialSimulatorTransport';
+import { genericSerialProfile } from '../../profiles/builtin/genericSerialProfile';
 import type { OpenThingProfile, Value } from '../../profiles/schema/openThingSchema';
 import { BoundedStreamDemuxer, type Frame } from '../protocol/demux/BoundedStreamDemuxer';
 import type { CompiledTxPacket } from '../protocol/template/ProtocolTemplateEngine';
@@ -51,7 +49,7 @@ export class SessionRuntime {
   startCycle(ms: number, compile: () => CompiledTxPacket) {
     this.stopCycle();
     if (!Number.isInteger(ms) || ms < 10 || ms > 60000) throw Error('定时发送间隔应为 10–60000 ms');
-    if (this.state !== 'connected' || this.readOnly || this.flashing) throw Error('当前端口不可发送');
+    if (this.state !== 'connected' || this.readOnly) throw Error('当前端口不可发送');
     compile();
     const controller = new AbortController();
     this.cycle = controller;
@@ -73,21 +71,6 @@ export class SessionRuntime {
     }, ms);
     signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   }
-  readonly improv = new ImprovClient(async (rpc) => {
-    if (!this.profile.enabledDemuxers.includes('improv-serial')) throw Error('请先启用 Improv Serial');
-    const bytes = Uint8Array.of(...encodeImprov(3, rpc), 10);
-    return this.send({
-      bytes,
-      byteLength: bytes.length,
-      previewText: '',
-      redactedPreviewText: '[Improv] RPC ' + rpc[0],
-      hexPreview: '',
-    });
-  });
-  private onImprov: BoundedStreamDemuxer['onImprov'] = (packet) => {
-    if (packet) this.improv.receive(packet);
-    else this.counters.crcErrors++;
-  };
   scopeBackend: 'WebGL2' | 'Canvas2D' = 'Canvas2D';
   get usingSharedMemory() {
     return !!this.pipeline?.usingSharedMemory;
@@ -114,9 +97,6 @@ export class SessionRuntime {
     await this.send(this.compile(id, operation, value), undefined, signal);
     return this.items[id]?.reportedValue;
   }
-  flashing = false;
-  private pollingConfig?: { interval: number; compile: (id: string) => CompiledTxPacket };
-  private savedPoll?: typeof this.pollingConfig;
   lastError = '';
   readonly logs: FrameStore;
   readonly budget: MemoryBudgetManager;
@@ -158,11 +138,9 @@ export class SessionRuntime {
   setPolling(interval: number, compile?: (id: string) => CompiledTxPacket) {
     clearInterval(this.pollTimer);
     this.pollTimer = undefined;
-    this.pollingConfig = undefined;
     if (!compile || this.readOnly || this.state !== 'connected') return;
     const items = this.profile.attributes.filter((a) => a.access.includes('get'));
     if (!items.length) return;
-    this.pollingConfig = { interval, compile };
     let i = 0;
     this.pollTimer = setInterval(
       () => {
@@ -214,7 +192,7 @@ export class SessionRuntime {
   private lastDeviceTime?: number;
   constructor(
     readonly transport: ITransportAdapter,
-    public profile: OpenThingProfile = smartScaleProfile,
+    public profile: OpenThingProfile = genericSerialProfile,
     public interFrameDelayMs = 20,
     budgetSlots = 1,
   ) {
@@ -222,7 +200,6 @@ export class SessionRuntime {
     this.logs = new FrameStore(20000, this.budget.logBytes, true);
     this.recorder = new SessionRecorder(this.budget.recordingBytes, () => this.sessionEpoch);
     this.demux = new BoundedStreamDemuxer(profile);
-    this.demux.onImprov = this.onImprov;
     for (const item of [...profile.attributes, ...profile.actions])
       this.items[item.id] = { txStatus: 'idle' };
   }
@@ -232,12 +209,11 @@ export class SessionRuntime {
       this.profile.encoding !== profile.encoding || this.profile.enabledDemuxers !== profile.enabledDemuxers;
     if (reset) {
       this.demux = new BoundedStreamDemuxer(profile);
-      this.demux.onImprov = this.onImprov;
       this.logs.clear();
     } else if (profile.attributes !== this.profile.attributes || profile.actions !== this.profile.actions)
       this.demux.setRules(profile);
     this.profile = profile;
-    if (this.transport instanceof SmartScaleSimulatorTransport) {
+    if (this.transport instanceof GenericSerialSimulatorTransport) {
       this.transport.codec = new TextCodec(profile.encoding);
       this.transport.highSpeed = profile.enabledDemuxers.includes('justfloat');
       this.transport.fireWater = profile.enabledDemuxers.includes('firewater');
@@ -301,46 +277,7 @@ export class SessionRuntime {
     this.lastError = error instanceof Error ? error.message : String(error);
     this.log(this.demux.record('event', this.lastError, undefined, undefined, 'error'));
   }
-  async quiesceForFlash() {
-    if (this.flashing || this.state !== 'connected') throw Error('端口未就绪');
-    this.flashing = true;
-    this.savedPoll = this.pollingConfig;
-    this.state = 'closing';
-    this.stop();
-    try {
-      if (this.transport.detachNativePort) return await this.transport.detachNativePort();
-      await this.transport.disconnect();
-      return null;
-    } catch (e) {
-      this.flashing = false;
-      this.state = 'fault';
-      throw e;
-    }
-  }
-  endFlashRecovery() {
-    if (!this.flashing || this.state !== 'fault') throw Error('设备仍在使用中');
-    this.savedPoll = undefined;
-    this.flashing = false;
-    this.recorder.stop();
-  }
-  async restoreMonitoring(options: TransportConnectOptions, port: SerialPort | null) {
-    if (!this.flashing) throw Error('没有烧录任务');
-    this.state = 'disconnected';
-    try {
-      await this.open(options, port);
-      this.flashing = false;
-      if (this.savedPoll) this.setPolling(this.savedPoll.interval, this.savedPoll.compile);
-      this.savedPoll = undefined;
-    } catch (e) {
-      this.state = 'fault';
-      throw e;
-    }
-  }
   async connect(options: TransportConnectOptions = {}) {
-    if (this.flashing) throw Error('烧录独占中');
-    return this.open(options, null);
-  }
-  private async open(options: TransportConnectOptions, port: SerialPort | null) {
     if (this.state !== 'disconnected') throw Error('请先断开当前会话');
     const epoch = ++this.sessionEpoch;
     this.state = 'connecting';
@@ -405,8 +342,7 @@ export class SessionRuntime {
       }),
     ];
     try {
-      if (port) await this.transport.reattachNativePort!(port, { ...options, sessionEpoch: epoch });
-      else await this.transport.connect({ ...options, sessionEpoch: epoch });
+      await this.transport.connect({ ...options, sessionEpoch: epoch });
       if (epoch !== this.sessionEpoch) throw Error('连接中断');
       this.state = 'connected';
       this.timeline('connect', this.transport.label + ' 已连接');
@@ -437,7 +373,6 @@ export class SessionRuntime {
   private stop() {
     this.sessionEpoch++;
     this.stopCycle();
-    this.improv.reset();
     this.pipeline?.close();
     this.pipeline = undefined;
     this.setPolling(0);
@@ -453,7 +388,6 @@ export class SessionRuntime {
     Object.assign(this.counters, rates(), { txQueueDepth: 0 });
   }
   disconnect() {
-    if (this.flashing) return Promise.reject(Error('烧录独占中'));
     if (this.closing) return this.closing;
     if (this.state === 'disconnected') return Promise.resolve();
     if (this.state === 'connecting') return Promise.reject(Error('正在连接'));
@@ -498,6 +432,7 @@ export class SessionRuntime {
     this.log(frame);
     this.counts.framesPerSec++;
     if (frame.parseError) this.counters.parseErrors++;
+    if (frame.ack === false && /\bCRC\b/i.test(frame.text)) this.counters.crcErrors++;
     if (frame.direction === 'rx' && !frame.samples)
       this.extractor.processLine(frame.text, frame.timestampUs, frame.frameId);
     if (frame.samples) {
@@ -570,7 +505,6 @@ export class SessionRuntime {
     priority = packet.operation === 'get' ? Priority.Get : packet.id ? Priority.Explicit : Priority.Terminal,
     signal?: AbortSignal,
   ) {
-    if (this.flashing) return Promise.reject(Error('烧录独占中'));
     if (this.readOnly) return Promise.reject(Error('当前模式只读，禁止发送'));
     if (!this.scheduler || this.state !== 'connected') return Promise.reject(Error('请先连接设备'));
     const scheduler = this.scheduler;

@@ -24,7 +24,7 @@ export function sampleValue(item: Item): Value {
           : 'example0'.padEnd(Math.min(1024, f.minLength ?? 0), '0').slice(0, f.maxLength),
       ]),
     );
-  return item.id.endsWith('.ip') ? '192.168.1.10' : item.id === 'wifi.mac' ? 'A0:B7:65:FE:12:04' : 'demo';
+  return item.id.endsWith('.ip') ? '192.168.1.10' : 'demo';
 }
 export function txSource(p: OpenThingProfile, item: Item, op: Operation) {
   return item.tx?.[op] ?? p.templates?.[p.dialect]?.[op] ?? defaults[p.dialect][op];
@@ -49,7 +49,7 @@ export function exampleRx(p: OpenThingProfile, item: Item, value = sampleValue(i
       const [type, name] = token.split(':');
       const example: Record<string, string> = {
         ipv4: '192.168.1.10',
-        mac: 'A0:B7:65:FE:12:04',
+        mac: '00:1A:2B:3C:4D:5E',
         bool: 'true',
         quoted: '"demo"',
         hex: '0x01',
@@ -171,7 +171,7 @@ export function protocolHeader(p: OpenThingProfile) {
     );
   });
   return `/* SerialForge ${p.dialect.toUpperCase()} / ${p.encoding} / ${p.dialect === 'hex' ? 'binary' : p.eol}
- * Feed one complete frame including terminator from uart_read_bytes or Serial.read.
+ * Feed one complete frame, including any configured terminator, from the serial input.
  * This stub identifies candidates. Validate dynamic fields and lengths against
  * the template before dispatch. Supply a frame boundary for variable HEX data. */
 #ifndef SERIALFORGE_PROTOCOL_H

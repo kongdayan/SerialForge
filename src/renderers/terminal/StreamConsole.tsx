@@ -117,7 +117,7 @@ const RecordLine = memo(function RecordLine({
           {spans.length === 1 && !spans[0]?.color && !spans[0]?.bold
             ? line
             : spans.map((s, i) => (
-                <span key={i} style={{ color: s.color, fontWeight: s.bold ? 700 : undefined }}>
+                <span key={i} className={s.bold ? 'font-bold' : undefined} style={{ color: s.color }}>
                   {s.text}
                 </span>
               ))}

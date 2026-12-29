@@ -1,22 +1,22 @@
-import { smartScaleProfile } from '../../../profiles/builtin/smartScaleProfile';
+import { genericSerialProfile } from '../../../profiles/builtin/genericSerialProfile';
 import type { Capture, Packet } from '../../recording/SessionRecorder';
 import { TransportBase, type ITransportAdapter, type TransportConnectOptions } from '../types';
 
 export const demoCapture: Capture = {
-  profile: smartScaleProfile,
+  profile: genericSerialProfile,
   mode: 'redacted',
   packets: Array.from({ length: 240 }, (_, i) => ({
     direction: 'rx',
     timestampUs: i * 50000,
     bytes: new TextEncoder().encode(
-      (i % 40 === 0
-        ? '+WEIGHT_SCALE:1.05'
-        : JSON.stringify({
-            seq: i,
-            weight: { value: 500 + 20 * Math.sin(i / 7) },
-            dht: { temp: 24 + Math.cos(i / 13), humi: 55 + Math.sin(i / 4) },
-            light: 400 + (i % 25),
-          })) + '\r\n',
+      JSON.stringify({
+        seq: i,
+        ts_us: i * 50000,
+        ch1: Math.sin(i / 7),
+        ch2: 12 + 4 * Math.cos(i / 13),
+        ch3: i % 20 < 10 ? 1 : -1,
+        ch4: i % 25,
+      }) + '\r\n',
     ),
   })),
 };

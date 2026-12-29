@@ -5,13 +5,11 @@ export function Modal({
   close,
   children,
   compact = false,
-  drawer = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   compact?: boolean;
-  drawer?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -28,7 +26,7 @@ export function Modal({
         e.preventDefault();
         close();
       }}
-      className={'lab ' + (compact ? 'compact' : '') + (drawer ? ' side-drawer' : '')}
+      className={'lab ' + (compact ? 'compact' : '')}
     >
       <h2>
         {title}

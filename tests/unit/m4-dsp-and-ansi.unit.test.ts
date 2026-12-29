@@ -52,12 +52,12 @@ describe('M4 DSP Engine (Hann-FFT, Edge Triggers, Welford Cursors) & Safe ANSI P
     expect(stats.rms).toBeGreaterThan(40);
   });
 
-  it('renders ESP-IDF SGR colors safely while stripping OSC hyperlinks and control-sequence injections', () => {
+  it('renders ANSI SGR colors safely while stripping OSC hyperlinks and control-sequence injections', () => {
     const spans = parseAnsi(
-      '\x1b[0;32mI (124) wifi: ready\x1b[0m \x1b[1;31mE (125) crc!\x1b[0m\x1b]8;;javascript:alert(1)\x07SAFE\x1b]8;;\x07\x07',
+      '\x1b[0;32mI (124) uart: ready\x1b[0m \x1b[1;31mE (125) crc!\x1b[0m\x1b]8;;javascript:alert(1)\x07SAFE\x1b]8;;\x07\x07',
     );
     expect(spans).toEqual([
-      { text: 'I (124) wifi: ready', color: '#32bc79', bold: false },
+      { text: 'I (124) uart: ready', color: '#32bc79', bold: false },
       { text: ' ', color: undefined, bold: false },
       { text: 'E (125) crc!', color: '#ef5350', bold: true },
       { text: 'SAFE', color: undefined, bold: false },

@@ -32,14 +32,14 @@ export function FactoryQcModal({ close }: { close: () => void }) {
   }
   return (
     <Modal
-      title="Factory QC · 出厂质检"
+      title="自动化串口测试脚本"
       close={() => {
         if (!busy) close();
       }}
     >
       <section className="rail-block">
         <button disabled={!!busy} onClick={() => setText(preset)}>
-          智能称重终端标准出厂质检 (6 步)
+          通用串口测试预设 (5 步)
         </button>
         <div className="grid gap-3 md:grid-cols-2">
           <label>
@@ -87,11 +87,16 @@ export function FactoryQcModal({ close }: { close: () => void }) {
           </pre>
         </details>
         <div className="row flex-wrap">
+          {(runtime.readOnly || runtime.state !== 'connected') && <span>请先连接可写会话</span>}
           {busy ? (
-            <button onClick={() => busy.abort()}>停止质检</button>
+            <button onClick={() => busy.abort()}>停止脚本</button>
           ) : (
-            <button className="primary" onClick={start}>
-              开始质检
+            <button
+              className="primary"
+              disabled={runtime.state !== 'connected' || runtime.readOnly}
+              onClick={start}
+            >
+              运行脚本
             </button>
           )}
           {!busy && report && (
@@ -100,7 +105,7 @@ export function FactoryQcModal({ close }: { close: () => void }) {
               {(['md', 'json', 'csv'] as const).map((format) => (
                 <button
                   key={format}
-                  onClick={() => download('QC-' + report.status + '.' + format, exportQc(report, format))}
+                  onClick={() => download('serial-test-' + report.status + '.' + format, exportQc(report, format))}
                 >
                   {format === 'md' ? 'Markdown' : format.toUpperCase()}
                 </button>

@@ -8,7 +8,7 @@ export function isolationIdle() {
     const slot = sessionAt(i)?.slot;
     if (
       !slot ||
-      Object.values(slot.runtimes).some((r) => r.state !== 'disconnected' || r.flashing || r.recorder.busy)
+      Object.values(slot.runtimes).some((r) => r.state !== 'disconnected' || r.recorder.busy)
     )
       return false;
   }
@@ -155,7 +155,7 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
             >
               启用跨源隔离 (SAB 极速模式)
             </button>
-            <small>{isolation || '需断开所有会话并停止录制和烧录，仅支持 HTTPS 或 localhost'}</small>
+            <small>{isolation || '需断开所有会话并停止录制，仅支持 HTTPS 或 localhost'}</small>
           </>
         )}
         {copy && <span role="status">{copy}</span>}

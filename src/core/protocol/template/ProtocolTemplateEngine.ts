@@ -66,10 +66,9 @@ export function redact(text: string, secrets?: ReadonlySet<string>) {
     for (const match of text.matchAll(/\b([a-z][\w.-]*)["']?\s*[:=]/gi))
       if (secrets.has(match[1]!.toLowerCase())) return '[redacted]';
   }
-  // Hide positional credentials as well as named secrets, including device echoes.
-  if (/^\+(CWJAP|WIFI_CONFIG):\s*"(?:\\.|[^"\\])*"\s*,/i.test(text)) return '+WIFI_CONFIG:' + MASK;
-  if (/(?:CWJAP|WIFI[_.]CONFIG)\s*=\s*(?!\{)|\bset\s+wifi\.config\s/i.test(text))
-    return 'wifi.config ' + MASK;
+  // Manual commands and device echoes can carry positional credentials.
+  if (/^(?:AT\+NET_AUTH=|\+NET_AUTH:|set\s+net\.auth\s+)\s*"/i.test(text))
+    return 'net.auth ' + MASK;
   return text.replace(
     /((?:["']?\b(?:pwd|password|passwd|psk|secret|token|api[_-]?key)["']?)\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|[^\r\n]*)/gi,
     (_, key: string) => key + '"' + MASK + '"' + (_.endsWith(')') ? ')' : ''),

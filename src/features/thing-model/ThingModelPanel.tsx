@@ -1,4 +1,3 @@
-import { CalibrationButton } from '../calibration/WeightCalibrationWizardModal';
 import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -16,18 +15,18 @@ import {
 import { defaults } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { Priority } from '../../core/transaction/TxScheduler';
 
-const dialects = { at: 'AT', kv: '冒号 KV', cli: 'CLI', ndjson: 'NDJSON', hex: 'HEX' };
+const dialects = { at: 'AT', kv: 'KV', cli: 'CLI', ndjson: 'NDJSON', hex: 'HEX' };
 const groups = {
   all: '全部',
-  weight: '称重',
-  sensor: '感知',
+  channel: '通道',
+  uart: '通信',
   network: '网络',
   system: '系统',
   actions: '动作',
 };
 const statuses = { idle: '未读', pending: '待确认', synced: '已同步', error: '失败', timeout: '超时' };
 function display(value?: Value) {
-  if (typeof value === 'object' && value) return String(value.ssid ?? '—');
+  if (typeof value === 'object' && value) return String(value.node ?? '—');
   return value ?? '—';
 }
 function TxButton({ id, op }: { id: string; op: Operation }) {
@@ -164,6 +163,8 @@ export function ThingModelPanel() {
   const { runtime, dialect, templates, live, profile } = useBench();
   const [group, setGroup] = useState('all');
   const [open, setOpen] = useState(false);
+  const attributes = profile.attributes.filter((a) => group === 'all' || a.group === group);
+  const actions = profile.actions.filter((a) => group === 'all' || group === 'actions' || a.group === group);
   useRefresh();
   return (
     <aside className="model pane">
@@ -189,14 +190,9 @@ export function ThingModelPanel() {
           ))}
         </div>
         <span className="text-muted font-mono">
-          {group === 'all'
-            ? profile.attributes.length + ' 项属性 · ' + profile.actions.length + ' 个动作'
-            : '称重参数'}
+          {attributes.length} 项属性 · {actions.length} 个动作
         </span>
         <span className="spacer" />
-        {(group === 'weight' || (runtime.transport.kind !== 'simulator' && group === 'all')) && (
-          <CalibrationButton />
-        )}
         <label className="row">
           <input
             type="checkbox"
@@ -247,31 +243,27 @@ export function ThingModelPanel() {
           <span>状态</span>
           <span>操作</span>
         </div>
-        {profile.attributes
-          .filter((a) => group === 'all' || a.group === group)
-          .map((a) => (
-            <AttributeRow key={a.id} a={a} />
-          ))}
-        {profile.actions
-          .filter((a) => group === 'all' || group === 'actions' || a.group === group)
-          .map((a) => (
-            <article
-              className="param-row"
-              key={a.id}
-              onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
-            >
-              <strong className="truncate">{a.name}</strong>
-              <code className="text-muted truncate">{a.id}</code>
-              <div className="param-val text-muted">—</div>
-              <div className="text-muted">动作指令（点击右侧执行）</div>
-              <span className={'pill ' + runtime.items[a.id]!.txStatus}>
-                {statuses[runtime.items[a.id]!.txStatus]}
-              </span>
-              <div className="param-ops">
-                <TxButton id={a.id} op="exec" />
-              </div>
-            </article>
-          ))}
+        {attributes.map((a) => (
+          <AttributeRow key={a.id} a={a} />
+        ))}
+        {actions.map((a) => (
+          <article
+            className="param-row"
+            key={a.id}
+            onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
+          >
+            <strong className="truncate">{a.name}</strong>
+            <code className="text-muted truncate">{a.id}</code>
+            <div className="param-val text-muted">—</div>
+            <div className="text-muted">动作指令（点击右侧执行）</div>
+            <span className={'pill ' + runtime.items[a.id]!.txStatus}>
+              {statuses[runtime.items[a.id]!.txStatus]}
+            </span>
+            <div className="param-ops">
+              <TxButton id={a.id} op="exec" />
+            </div>
+          </article>
+        ))}
       </div>
     </aside>
   );

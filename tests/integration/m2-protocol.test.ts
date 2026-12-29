@@ -10,8 +10,8 @@ import {
   compileManual,
 } from '../../src/core/protocol/template/ProtocolTemplateEngine';
 import { SessionRuntime } from '../../src/core/session/SessionRuntime';
-import { SmartScaleSimulatorTransport } from '../../src/core/transport/simulator/SmartScaleSimulatorTransport';
-import { smartScaleProfile as p } from '../../src/profiles/builtin/smartScaleProfile';
+import { GenericSerialSimulatorTransport } from '../../src/core/transport/simulator/GenericSerialSimulatorTransport';
+import { genericSerialProfile as p } from '../../src/profiles/builtin/genericSerialProfile';
 import { commands, protocolHeader, protocolMarkdown } from '../../src/features/protocol-playground/firmware';
 const engine = new ProtocolTemplateEngine();
 afterEach(() => vi.useRealTimers());
@@ -43,23 +43,21 @@ it('checks standard wire byte order, all packing tokens, and rejects silent trun
 });
 it('closes every binary operation over the simulator and rejects bad CRC', async () => {
   const profile = { ...p, dialect: 'hex' as const };
-  const transport = new SmartScaleSimulatorTransport();
+  const transport = new GenericSerialSimulatorTransport();
   const session = new SessionRuntime(transport, profile, 0);
   await session.connect();
   try {
-    transport.injectTestLoad(500);
     const requests = commands(profile);
     expect(requests[0]!.packet.hexPreview).toBe('AA 55 01 00 01 BD D4');
-    expect(requests).toHaveLength(27);
-    for (const { packet } of requests.sort(
-      (a, b) => Number(a.item.id === 'weight.tare') - Number(b.item.id === 'weight.tare'),
-    )) {
+    expect(requests).toHaveLength(15);
+    for (const { packet } of requests) {
       expect(await session.send(packet)).toBe('sent');
       expect(session.items[packet.id!]!.txStatus).toBe('synced');
     }
     await transport.write(parseHexBytes('AA 55 01 00 01 BD D5'));
     const view = session.logs.view();
     expect(view.at(view.length - 1)?.ack).toBe(false);
+    expect(session.metrics.crcErrors).toBe(1);
   } finally {
     await session.disconnect();
   }
@@ -70,8 +68,8 @@ it.each(['at', 'cli', 'kv', 'ndjson', 'hex'] as const)(
     const profile = { ...p, dialect };
     const md = protocolMarkdown(profile),
       h = protocolHeader(profile);
-    expect(md.match(/TX bytes/g)).toHaveLength(27);
-    expect(md.match(/RX bytes/g)).toHaveLength(27);
+    expect(md.match(/TX bytes/g)).toHaveLength(15);
+    expect(md.match(/RX bytes/g)).toHaveLength(15);
     for (const item of [...profile.attributes, ...profile.actions]) {
       expect(h).toContain('"' + item.id + '"');
       expect(md).toContain(item.id);
@@ -83,9 +81,9 @@ it('matches typed captures linearly with literal bindings, escaped quotes and st
   const match = (template: string, line: string) => new TypedRxMatcher(template).match(line);
   expect(match('+{{key}}:{{number:value}}', '+W:1e-2')).toEqual({ key: 'W', value: 0.01 });
   expect(match('{{id}}={{int:value}}', 'a.b=-99')).toEqual({ id: 'a.b', value: -99 });
-  expect(match('TEMP={{number:temp}} HUMI={{number:humi}}', 'TEMP=-3.7 HUMI=50')).toEqual({
-    temp: -3.7,
-    humi: 50,
+  expect(match('CH1={{number:ch1}} CH2={{number:ch2}}', 'CH1=-3.7 CH2=50')).toEqual({
+    ch1: -3.7,
+    ch2: 50,
   });
   expect(match('{{word:name}}/{{uint:n}}/{{bool:ok}}/{{hex:h}}', 'a/3/true/0xff')).toEqual({
     name: 'a',
@@ -109,8 +107,8 @@ it('matches typed captures linearly with literal bindings, escaped quotes and st
   expect(match('A{{rest:v}}B', 'A'.repeat(65536))).toBeNull();
   expect(() => new TypedRxMatcher('{{int:x}}{{uint:y}}')).toThrow();
   for (const [line, slice, type] of [
-    ['+WEIGHT_SCALE:1.0500', '1.0500', 'number'],
-    ['Connected to 192.168.31.104', '192.168.31.104', 'ipv4'],
+    ['+CH1_GAIN:1.0500', '1.0500', 'number'],
+    ['Connected to 192.168.1.100', '192.168.1.100', 'ipv4'],
     ['device/AB:CD:EF:01:02:03', 'AB:CD:EF:01:02:03', 'mac'],
   ] as const) {
     const t = synthesizeRxTemplate(line, { start: line.indexOf(slice), end: line.length });
@@ -118,7 +116,7 @@ it('matches typed captures linearly with literal bindings, escaped quotes and st
     expect(match(t, line)).toBeTruthy();
   }
 });
-class Device extends SmartScaleSimulatorTransport {
+class Device extends GenericSerialSimulatorTransport {
   async write() {}
   reply(s: string) {
     this.receive(encodeText(s + '\n'));
@@ -142,7 +140,7 @@ it('routes custom response, success, error and independent unsolicited reports',
     const sent = s.send(req);
     t.reply('LIVE 5');
     t.reply('OK');
-    t.reply('R WEIGHT_SCALE 8');
+    t.reply('R CH1_GAIN 8');
     expect(state).toMatchObject({ txStatus: 'pending', reportedValue: 5 });
     t.reply('DONE');
     await sent;
@@ -161,7 +159,7 @@ it('waits for a fresh quiet period after a late OK and drops busy background pol
     s = new SessionRuntime(t, p, 0);
   const spy = vi.spyOn(t, 'write');
   await s.connect();
-  const packet = engine.compile({ dialect: 'at', item: p.actions[2]!, operation: 'exec' });
+  const packet = engine.compile({ dialect: 'at', item: p.actions[1]!, operation: 'exec' });
   const timeout = expect(s.send(packet)).rejects.toThrow('超时');
   const next = s.send(packet);
   s.setPolling(250, () => packet);

@@ -54,9 +54,9 @@ describe('TxScheduler 7-Level Priority, Coalescing & Cancel Semantics', () => {
     }, 0);
 
     const first = scheduler.enqueue(makePacket('FIRST'), Priority.Terminal);
-    const live1 = scheduler.enqueue(makePacket('SLIDER_1', 'weight.scale'), Priority.Live);
-    const live2 = scheduler.enqueue(makePacket('SLIDER_2', 'weight.scale'), Priority.Live);
-    const live3 = scheduler.enqueue(makePacket('SLIDER_3', 'weight.scale'), Priority.Live);
+    const live1 = scheduler.enqueue(makePacket('SLIDER_1', 'ch1.gain'), Priority.Live);
+    const live2 = scheduler.enqueue(makePacket('SLIDER_2', 'ch1.gain'), Priority.Live);
+    const live3 = scheduler.enqueue(makePacket('SLIDER_3', 'ch1.gain'), Priority.Live);
 
     await expect(live1).resolves.toBe('superseded');
     await expect(live2).resolves.toBe('superseded');

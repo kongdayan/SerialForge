@@ -81,7 +81,7 @@ it('guards hardware RTS and surfaces close faults without claiming success', asy
   const { port, serial } = mockPort();
   const runtime = new SessionRuntime(serial);
   await runtime.connect({ flowControl: 'hardware' });
-  await expect(serial.reset('classic-esp32')).rejects.toThrow('RTS');
+  await expect(serial.reset('rts-pulse')).rejects.toThrow('RTS');
   await serial.setSignals({ brk: true, dtr: false });
   expect(port.setSignals).toHaveBeenCalledWith({ break: true, dataTerminalReady: false });
   port.close.mockRejectedValueOnce(Error('close fault'));
@@ -93,14 +93,14 @@ it('guards hardware RTS and surfaces close faults without claiming success', asy
   expect(runtime.state).toBe('disconnected');
 });
 
-it('lends a closed port and reattaches the same object, with ordered reset pulses', async () => {
+it('pulses only the selected pin in order, defaulting to DTR', async () => {
   const { serial, port } = mockPort();
   await serial.connect();
-  const handle = await serial.detachNativePort();
-  expect(handle).toBe(port);
-  await serial.reattachNativePort(handle!, { baudRate: 460800 });
-  expect(port.open.mock.calls.at(-1)![0].baudRate).toBe(460800);
-  await serial.reset('dtr-pulse');
-  expect(port.setSignals.mock.calls).toEqual([[{ dataTerminalReady: true }], [{ dataTerminalReady: false }]]);
+  await serial.reset();
+  await serial.reset('rts-pulse');
+  expect(port.setSignals.mock.calls).toEqual([
+    [{ dataTerminalReady: true }], [{ dataTerminalReady: false }],
+    [{ requestToSend: true }], [{ requestToSend: false }],
+  ]);
   await serial.disconnect();
 });

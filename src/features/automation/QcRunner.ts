@@ -7,6 +7,7 @@ const id = z.string().regex(/^[a-zA-Z][\w.-]*$/);
 const scalar = z.union([z.number().finite(), z.string().max(4096)]);
 const simple = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('read'), id }).strict(),
+  z.object({ kind: z.literal('exec'), id }).strict(),
   z
     .object({
       kind: z.literal('send'),
@@ -61,12 +62,11 @@ function validate(input: unknown) {
 }
 type Step = Action | { kind: 'repeat'; steps: Step[] };
 export const standardQc: Action[] = [
-  { kind: 'read', id: 'sys.cpuid' },
-  { kind: 'assert', id: 'sys.cpuid', op: 'contains', value: 'ESP32' },
-  { kind: 'read', id: 'weight.scale' },
-  { kind: 'assert', id: 'weight.scale', op: 'gt', value: 0 },
-  { kind: 'read', id: 'temp.value' },
-  { kind: 'assert', id: 'temp.value', op: 'lt', value: 85 },
+  { kind: 'send', text: 'AT' },
+  { kind: 'expect', text: 'OK', timeoutMs: 1000 },
+  { kind: 'read', id: 'sys.ver' },
+  { kind: 'read', id: 'ch1.gain' },
+  { kind: 'exec', id: 'sys.ping' },
 ];
 type Result = 'PASS' | 'FAIL';
 type Row = { step: string; status: Result; ms: number; detail: string };
@@ -129,6 +129,9 @@ export class QcRunner {
         switch (step.kind) {
           case 'read':
             values.set(step.id, await r.command(step.id, 'get', undefined, signal));
+            break;
+          case 'exec':
+            await r.command(step.id, 'exec', undefined, signal);
             break;
           case 'assert':
             if (!check(values.get(step.id), step)) throw Error('断言失败');
@@ -197,7 +200,7 @@ export function exportQc(report: Report, format: 'json' | 'csv' | 'md') {
       ),
     ].join('\r\n');
   return [
-    '# Factory QC · ' + report.status,
+    '# Serial test · ' + report.status,
     report.timestamp + ' · Epoch ' + report.sessionEpoch,
     '',
     '| Step | Status | ms | Detail |',

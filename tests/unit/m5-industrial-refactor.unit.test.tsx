@@ -30,6 +30,22 @@ describe('v2.1 Industrial Upper-Computer Unit Suite (Persistence, CSV Safety, Cr
     vi.restoreAllMocks();
   });
 
+  it('starts with four generic measurements and six commands independently of v1 storage', () => {
+    localStorage.setItem('serialforge.extractorRules.v1', '[]');
+    localStorage.setItem('serialforge.quickCommands.v1', '[]');
+    expect(EXTRACTOR_STORAGE_KEY).toBe('serialforge.extractorRules.v2');
+    expect(QUICK_COMMANDS_STORAGE_KEY).toBe('serialforge.quickCommands.v2');
+    expect(loadExtractorRules().map((rule) => [rule.id, summary(rule), rule.unit])).toEqual([
+      ['ch1', 'JSON ch1', 'V'],
+      ['ch2', 'JSON ch2', 'mA'],
+      ['ch3', 'JSON ch3', ''],
+      ['ch4', 'JSON ch4', ''],
+    ]);
+    expect(loadQuickSlots().map((slot) => slot.text)).toEqual([
+      'AT', 'AT+VER?', 'AT+CH1_VAL?', 'AT+NET_IP?', 'AT+PING', 'AA 55 01 00 01 BD D4',
+    ]);
+  });
+
   it('persists and validates extractor rules in localStorage and falls back safely on corrupt payloads', () => {
     expect(loadExtractorRules()).toEqual(defaultRules);
 

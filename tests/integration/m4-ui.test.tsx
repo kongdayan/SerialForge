@@ -123,7 +123,7 @@ it('jumps from canvas to an initially filtered telemetry frame, then freezes the
   expect(screen.getByText('继续')).toBeTruthy();
   expect(drawing.fillText.mock.calls.some((c) => c[0] === '◆')).toBe(true);
 });
-it('gates isolation on all active and parked sessions, including recording and flashing', async () => {
+it('gates isolation on all active and parked sessions, including recording', async () => {
   expect(isolationIdle()).toBe(false);
   act(() => addSession());
   expect(isolationIdle()).toBe(false);
@@ -132,50 +132,20 @@ it('gates isolation on all active and parked sessions, including recording and f
   r.recorder.start(r.profile);
   expect(isolationIdle()).toBe(false);
   r.recorder.stop();
-  r.flashing = true;
-  expect(isolationIdle()).toBe(false);
-  r.flashing = false;
+  expect(isolationIdle()).toBe(true);
 });
-it('selects a scanned AP and offers the returned URL only as an explicit link', async () => {
-  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
-  fireEvent.click(screen.getByText('Improv Wi-Fi'));
-  const dialog = within(screen.getByRole('dialog'));
-  fireEvent.click(dialog.getByText('扫描 Wi-Fi'));
-  await advance(100);
-  fireEvent.click(dialog.getByText('Lab-IoT'));
-  const input = dialog.getByLabelText('Wi-Fi 密码') as HTMLInputElement;
-  expect(input.type).toBe('password');
-  fireEvent.change(input, { target: { value: 'local-test-42' } });
-  fireEvent.click(dialog.getByText('发送配网信息'));
-  await advance(100);
-  expect(input.value).toBe('');
-  expect(dialog.getByRole('link').getAttribute('href')).toBe('http://192.168.31.104/');
-  expect(document.body.textContent).not.toContain('local-test-42');
-});
-it('runs the calibration wizard closed loop and the six-step QC preset', async () => {
-  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
-  fireEvent.click(screen.getByText('两点校准向导'));
-  fireEvent.click(screen.getByText('空载去皮'));
-  await advance(100);
-  fireEvent.click(screen.getByText('+500g 模拟放砝码'));
-  await advance(2500);
-  fireEvent.click(screen.getByText('计算并写入 W1 / W2'));
-  await advance(250);
-  fireEvent.click(screen.getByText('读取并验证'));
-  await advance(100);
-  expect(screen.getByText(/PASS · 误差/)).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('关闭'));
-  fireEvent.click(screen.getByText('出厂质检'));
-  fireEvent.click(screen.getByText('开始质检'));
+it('runs the five-step serial script from the top bar', async () => {
+  fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: '自动脚本' }));
+  expect(screen.getByRole('dialog', { name: '自动化串口测试脚本' })).toBeTruthy();
+  fireEvent.click(screen.getByText('运行脚本'));
   await advance(250);
   const modal = within(screen.getByRole('dialog'));
-  expect(modal.getAllByText('PASS')).toHaveLength(7);
+  expect(modal.getAllByText('PASS')).toHaveLength(6);
   for (const format of ['Markdown', 'JSON', 'CSV']) expect(modal.getByText(format)).toBeTruthy();
 });
 it('registers isolation only on an explicit idle click without reloading', async () => {
   const register = vi.fn(async () => ({}));
   vi.stubGlobal('navigator', { userAgent: 'Chrome', serviceWorker: { register } });
-  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
   fireEvent.click(screen.getByRole('button', { name: '能力诊断' }));
   const enable = screen.getByText('启用跨源隔离 (SAB 极速模式)') as HTMLButtonElement;
   expect(enable.disabled).toBe(true);
@@ -192,12 +162,11 @@ it('registers isolation only on an explicit idle click without reloading', async
 it('captures a Single edge, displays measurements and re-arms while RX keeps running', async () => {
   fireEvent.click(screen.getByRole('tab', { name: '波形示波与频谱' }));
   const sim = useBench.getState().slot.transports.simulator;
-  sim.injectTestLoad(-sim.loadGrams);
   await advance(2700);
   fireEvent.change(screen.getByLabelText('时间窗口'), { target: { value: '1' } });
   fireEvent.change(screen.getByLabelText('触发模式'), { target: { value: 'Single' } });
-  fireEvent.change(screen.getByLabelText('触发电平'), { target: { value: '200' } });
-  sim.injectTestLoad(500);
+  fireEvent.change(screen.getByLabelText('触发电平'), { target: { value: '2.5' } });
+  sim.injectStepPulse();
   await advance(800);
   expect(screen.getByText('已触发')).toBeTruthy();
   expect(screen.getByText('继续')).toBeTruthy();

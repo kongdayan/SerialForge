@@ -11,7 +11,7 @@ import { compileManual } from '../../src/core/protocol/template/ProtocolTemplate
 import { parseHexBytes } from '../../src/core/protocol/hex';
 import { select, sessions, useBench } from '../../src/stores/workbench';
 import * as files from '../../src/features/files';
-import { smartScaleProfile } from '../../src/profiles/builtin/smartScaleProfile';
+import { genericSerialProfile } from '../../src/profiles/builtin/genericSerialProfile';
 
 describe('custom measurement engine', () => {
   it('scales before limits and computes online statistics without retaining samples', () => {
@@ -41,13 +41,13 @@ describe('custom measurement engine', () => {
   });
   it('matches nested JSON, all delimiters, text, typed templates and bounded capture groups', () => {
     const e = new CustomExtractorEngine([
-      { id: 'a', name: 'A', mode: 'json-path', path: 'dht.temp' },
+      { id: 'a', name: 'A', mode: 'json-path', path: 'data.ch1' },
       { id: 'b', name: 'B', mode: 'prefix', prefix: 'MODE=' },
       { id: 'c', name: 'C', mode: 'pattern', pattern: 'Connected to {{ipv4:value}}' },
       { id: 'd', name: 'D', mode: 'pattern', pattern: 'V=(.+)', regex: true },
     ]);
     for (const s of [
-      '{"dht":{"temp":-0.2}}',
+      '{"data":{"ch1":-0.2}}',
       '{',
       'MODE=READY,',
       'Connected to 10.2.3.4',
@@ -136,7 +136,7 @@ describe('industrial assistant', () => {
     useBench.setState(useBench.getInitialState(), true);
     runtime.extractor.points.clear();
     defaultRules.forEach((r) => runtime.extractor.set(r));
-    runtime.configure(smartScaleProfile);
+    runtime.configure(genericSerialProfile);
     runtime.resetByteCounts();
     runtime.clearLogs();
     select();
@@ -170,7 +170,7 @@ describe('industrial assistant', () => {
   });
   it('bounds the custom plot while keeping statistics for every decoded JustFloat frame', async () => {
     await act(() => runtime.disconnect());
-    runtime.configure({ ...smartScaleProfile, enabledDemuxers: ['justfloat'], justFloatChannels: 4 });
+    runtime.configure({ ...genericSerialProfile, enabledDemuxers: ['justfloat'], justFloatChannels: 4 });
     runtime.extractor.set({
       id: 'float',
       name: '传感器',
@@ -190,7 +190,7 @@ describe('industrial assistant', () => {
     expect(trace!.time(4999)).toBe(runtime.ring.time(4999));
     expect(runtime.logs.view('telemetry').length).toBe(10);
     await act(() => runtime.disconnect());
-    runtime.configure(smartScaleProfile);
+    runtime.configure(genericSerialProfile);
   });
   it('skips busy cycles and cancels the pending manual job when stopped', async () => {
     const write = vi.spyOn(runtime.transport, 'write');
@@ -257,10 +257,10 @@ describe('industrial assistant', () => {
     fireEvent.click(enabled);
     await advance(105);
     expect(write).toHaveBeenCalledTimes(2);
-    change('手动发送', 'AT+TEMP_VALUE?');
-    tab('设备参数与物模型');
+    change('手动发送', 'AT+CH2_VAL?');
+    tab('参数与指令表');
     await advance(50);
-    expect(new TextDecoder().decode(write.mock.calls[2]![0])).toBe('AT+TEMP_VALUE?\r\n');
+    expect(new TextDecoder().decode(write.mock.calls[2]![0])).toBe('AT+CH2_VAL?\r\n');
     tab('串口收发助手');
     fireEvent.click(enabled);
     await advance(150);
@@ -276,9 +276,9 @@ describe('industrial assistant', () => {
   it('edits quick slots and exports only filtered lines with timestamps even when hidden', async () => {
     const write = vi.spyOn(runtime.transport, 'write');
     click('快捷指令列表 (6)');
-    click('发送 读取重量');
+    click('发送 查询通道1');
     await advance(50);
-    expect(new TextDecoder().decode(write.mock.calls[0]![0])).toBe('AT+WEIGHT_VALUE?\r\n');
+    expect(new TextDecoder().decode(write.mock.calls[0]![0])).toBe('AT+CH1_VAL?\r\n');
     click('新增指令条');
     change('指令名称 7', 'Test');
     change('指令格式 7', 'HEX');
@@ -292,14 +292,16 @@ describe('industrial assistant', () => {
     click('保存日志 (.txt)');
     expect(files.download).toHaveBeenCalledWith(
       'serialforge-log.txt',
-      expect.stringMatching(/^\d{4}-.+Z RX Connected to 192\.168\.31\.104$/),
+      expect.stringMatching(/^\d{4}-.+Z RX Connected to 192\.168\.1\.100$/),
     );
     fireEvent.click(screen.getByLabelText('HEX 十六进制显示'));
     expect(document.querySelector('.hex')?.textContent).toContain('43 6F 6E');
   });
-  it('keeps streaming and recording in five tabs and both splits, previews and plots a live rule', async () => {
+  it('keeps streaming and recording in four tabs and both splits, previews and plots a live rule', async () => {
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '串口收发助手', '实时数据解析', '参数与指令表', '波形示波与频谱',
+    ]);
     expect(screen.getByRole('tab', { selected: true }).textContent).toBe('串口收发助手');
     const epoch = runtime.sessionEpoch;
     click('开始脱敏录制');
@@ -311,13 +313,13 @@ describe('industrial assistant', () => {
     for (const point of runtime.extractor.points.values()) expect(point.stats.count).toBe(15);
     click('选取报文 1');
     const sample = (screen.getByLabelText('测试报文') as HTMLTextAreaElement).value;
-    change('测点名称', '光照修正');
+    change('测点名称', '电流修正');
     change('倍率 ×', '2');
     change('工程偏移 +', '-1');
     change('报警上限', '5');
     fireEvent.click(screen.getByLabelText('在示波器中绘制数值'));
     await advance(120);
-    expect(screen.getByText('解析预览 ' + (JSON.parse(sample).light * 2 - 1).toFixed(2))).toBeTruthy();
+    expect(screen.getByText('解析预览 ' + (JSON.parse(sample).ch2 * 2 - 1).toFixed(2))).toBeTruthy();
     click('添加测点');
     await advance(150);
     const point = [...runtime.extractor.points.values()].at(-1)!;
@@ -326,36 +328,37 @@ describe('industrial assistant', () => {
     click('导出解析数据 (.csv)');
     expect(files.download).toHaveBeenCalledWith(
       'serialforge-monitor.csv',
-      expect.stringContaining('光照修正'),
+      expect.stringContaining('电流修正'),
     );
     click('与终端分屏');
     expect(screen.getByRole('textbox', { name: '手动发送' })).toBeTruthy();
     click('取消分屏');
-    tab('设备参数与物模型');
+    tab('参数与指令表');
     await advance(100);
-    expect(screen.getByText('15 项属性 · 5 个动作')).toBeTruthy();
+    expect(screen.getByText('8 项属性 · 2 个动作')).toBeTruthy();
     tab('波形示波与频谱');
-    expect(screen.getByLabelText('通道 光照修正')).toBeTruthy();
-    expect(screen.getByLabelText('通道 重量')).toBeTruthy();
+    expect(screen.getByLabelText('通道 电流修正')).toBeTruthy();
+    expect(screen.getByLabelText('通道 1')).toBeTruthy();
     click('与终端分屏');
     expect(screen.getByRole('textbox', { name: '手动发送' })).toBeTruthy();
     await advance(100);
-    tab('烧录·配网·质检工具');
+    click('自动脚本');
     await advance(100);
-    expect(screen.getByText('固件烧录')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '自动化串口测试脚本' })).toBeTruthy();
+    click('关闭');
     tab('实时数据解析');
     expect(runtime.recorder.active).toBe(true);
     expect(runtime.sessionEpoch).toEqual(epoch);
     expect(runtime.recorder.capture!.packets).toBe(packets);
     expect(packets.length).toBeGreaterThan(first);
     expect(point.trace!.length).toBeGreaterThan(40);
-    const row = within(screen.getByRole('row', { name: /光照修正/ }));
+    const row = within(screen.getByRole('row', { name: /电流修正/ }));
     fireEvent.click(row.getByText('清零'));
     expect(point.stats.count).toBe(0);
     fireEvent.click(row.getByText('编辑'));
-    change('测点名称', '光照补偿');
+    change('测点名称', '电流补偿');
     click('保存修改');
-    fireEvent.click(within(screen.getByRole('row', { name: /光照补偿/ })).getByText('删除'));
+    fireEvent.click(within(screen.getByRole('row', { name: /电流补偿/ })).getByText('删除'));
     expect(runtime.extractor.points.size).toBe(4);
     tab('串口收发助手');
     click('停止录制');

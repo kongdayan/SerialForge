@@ -9,12 +9,12 @@ const kinds = [
   'disconnect',
   'reset',
   'baud',
-  'flash',
+  undefined, // Reserved v1 record code. Keep subsequent wire IDs stable.
   'trigger',
   'drop',
   'event',
 ] as const;
-export type RecordType = (typeof kinds)[number];
+export type RecordType = NonNullable<(typeof kinds)[number]>;
 export interface BinaryRecord {
   recordType: RecordType;
   sessionEpoch: number;
@@ -29,8 +29,6 @@ const header = 25,
 const mask = new TextEncoder().encode('[redacted]\n');
 
 function safeBytes(bytes: Uint8Array, encoding: Encoding, secrets?: ReadonlySet<string>) {
-  // Never pass credential-bearing Improv command frames through a text decoder.
-  if (new TextDecoder().decode(bytes.subarray(0, 6)) === 'IMPROV' && bytes[7] === 3) return mask;
   const codec = new TextCodec(encoding);
   try {
     const text = codec.decode(bytes, false);
@@ -71,7 +69,8 @@ export function recoverSegmentedCapture(segments: Uint8Array[] | Uint8Array) {
     for (let i = 0; i < bytes.length;) {
       if (i + overhead > bytes.length || view.getUint32(i) !== magic) return records;
       const end = i + overhead + view.getUint32(i + 21, true);
-      const recordType = kinds[bytes[i + 4]!];
+      const code = bytes[i + 4]!;
+      const recordType = code === 6 ? 'event' : kinds[code];
       const timestampUs = view.getFloat64(i + 13, true);
       if (
         !recordType ||

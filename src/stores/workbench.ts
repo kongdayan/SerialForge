@@ -10,7 +10,7 @@ import { useEffect, useReducer } from 'react';
 import { SessionRuntime } from '../core/session/SessionRuntime';
 import { loadExtractorRules } from '../core/extractor/CustomExtractorEngine';
 import { WebSerialTransport } from '../core/transport/serial/WebSerialTransport';
-import { SmartScaleSimulatorTransport } from '../core/transport/simulator/SmartScaleSimulatorTransport';
+import { GenericSerialSimulatorTransport } from '../core/transport/simulator/GenericSerialSimulatorTransport';
 import { serialDefaults, type SerialOpenOptions } from '../core/transport/types';
 import {
   ProtocolTemplateEngine,
@@ -22,13 +22,13 @@ import {
 import { Priority } from '../core/transaction/TxScheduler';
 import type { Eol } from '../core/protocol/eol';
 import type { Dialect, Operation, Value, OpenThingProfile } from '../profiles/schema/openThingSchema';
-import { smartScaleProfile as profile } from '../profiles/builtin/smartScaleProfile';
+import { genericSerialProfile as profile } from '../profiles/builtin/genericSerialProfile';
 
 export const maxSessions = 4;
 export const bridge = new TransparentBridge();
 function createSlot(initialProfile = profile) {
   const transports = {
-    simulator: new SmartScaleSimulatorTransport(),
+    simulator: new GenericSerialSimulatorTransport(),
     serial: new WebSerialTransport(),
     replay: new ReplayTransport(),
     usb: new WebUsbSerialTransport(),
@@ -106,7 +106,7 @@ function initialState(slot: ReturnType<typeof createSlot>, index: number): Workb
     manual: '',
     checksum: 'none',
     mode: 'ASCII',
-    selection: { id: 'weight.value', operation: 'get' },
+    selection: { id: 'ch1.value', operation: 'get' },
     error: '',
     theme: 'light',
     live: false,
@@ -298,7 +298,7 @@ export function setDemux(mode: 'line' | 'firewater' | 'justfloat') {
     const enabledDemuxers =
       mode === 'justfloat'
         ? ['justfloat']
-        : ['ndjson', 'line-matcher', 'improv-serial', ...(mode === 'firewater' ? ['firewater'] : [])];
+        : ['ndjson', 'line-matcher', ...(mode === 'firewater' ? ['firewater'] : [])];
     configure({ profile: { ...profile, enabledDemuxers, justFloatChannels: 4 } });
     runtime.clearTelemetry();
     if (resume) await runtime.connect();

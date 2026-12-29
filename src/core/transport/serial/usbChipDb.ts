@@ -5,7 +5,7 @@ const chips: Record<string, string> = {
   '1a86:55d4': 'CH9102',
   '10c4:ea60': 'CP2102',
   '0403:6001': 'FT232R',
-  '303a:1001': 'ESP32-S3 USB-JTAG',
+  '303a:1001': 'USB JTAG/CDC Serial',
   '0483:5740': 'STM32 VCP',
   '2e8a:0005': 'RP2040',
   '2e8a:000a': 'RP2040',

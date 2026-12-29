@@ -1,10 +1,9 @@
-import { ImprovDecoder, type ImprovPacket } from '../../../features/esp/ImprovCodec';
 import { TextCodec } from '../encoding/textCodec';
 import { RxRules } from '../matcher/RxRules';
 import type { Captures } from '../matcher/TypedRxMatcher';
 import { fireWater, JustFloatParser } from './vofa';
 import type { Channel, Value, OpenThingProfile } from '../../../profiles/schema/openThingSchema';
-import { smartScaleProfile } from '../../../profiles/builtin/smartScaleProfile';
+import { genericSerialProfile } from '../../../profiles/builtin/genericSerialProfile';
 import { nowUs } from '../../transport/types';
 import { MASK, redact, secretKeys } from '../template/ProtocolTemplateEngine';
 
@@ -38,7 +37,7 @@ function isValue(v: unknown): v is Value {
   const scalar = (x: unknown) => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x));
   return scalar(v) || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(scalar));
 }
-function parse(text: string, channels: Channel[]): Partial<Frame> {
+function parse(text: string, channels: Channel[], ids: ReadonlyMap<string, string>): Partial<Frame> {
   if (text.startsWith('{')) {
     try {
       const obj = JSON.parse(text);
@@ -67,12 +66,10 @@ function parse(text: string, channels: Channel[]): Partial<Frame> {
   }
   if (text === 'OK') return { kind: 'ack', ack: true };
   if (/^ERROR\b/.test(text)) return { kind: 'error', ack: false };
-  if (text.startsWith('device/')) return { id: 'wifi.mac', value: text.slice(7) };
-  const ip = /^Connected to (\d{1,3}(?:\.\d{1,3}){3})/.exec(text);
-  if (ip) return { id: 'wifi.ip', value: ip[1] };
   const kv = /^(?:\+([\w.]+):|(?:attr[:.]|cmd[:.])?([\w.]+)=)\s*(.*)$/.exec(text);
   if (kv) {
-    const id = kv[1] ? kv[1].toLowerCase().replaceAll('_', '.') : kv[2]!;
+    const key = kv[1] ?? kv[2]!;
+    const id = ids.get(key) ?? key;
     let value: Value = kv[3]!;
     try {
       value = JSON.parse(kv[3]!);
@@ -80,7 +77,7 @@ function parse(text: string, channels: Channel[]): Partial<Frame> {
       /* plain string */
     }
     if (!isValue(value)) return { kind: 'error', parseError: true };
-    return { kind: 'ack', id: id === 'cwjap' ? 'wifi.config' : id, value };
+    return { kind: 'ack', id, value };
   }
   return {};
 }
@@ -92,27 +89,30 @@ export class BoundedStreamDemuxer {
   private nextId = 1;
   private channels: Channel[];
   private codec: TextCodec;
-  private rules: RxRules;
-  private secrets: Set<string>;
+  private rules!: RxRules;
+  private secrets!: Set<string>;
+  private ids = new Map<string, string>();
   private floats?: JustFloatParser;
-  private improv?: ImprovDecoder;
-  onImprov: (packet?: ImprovPacket) => void = () => {};
   private csv: boolean;
   pendingId?: string;
-  constructor(input: Channel[] | OpenThingProfile = smartScaleProfile) {
-    const profile = Array.isArray(input) ? { ...smartScaleProfile, channels: input } : input;
+  constructor(input: Channel[] | OpenThingProfile = genericSerialProfile) {
+    const profile = Array.isArray(input) ? { ...genericSerialProfile, channels: input } : input;
     this.channels = profile.channels;
     this.codec = new TextCodec(profile.encoding);
-    this.secrets = secretKeys(profile.attributes);
-    this.rules = new RxRules([...profile.attributes, ...profile.actions]);
-    if (profile.enabledDemuxers.includes('improv-serial')) this.improv = new ImprovDecoder();
+    this.setRules(profile);
     this.csv = profile.enabledDemuxers.includes('firewater');
     if (profile.enabledDemuxers.includes('justfloat'))
       this.floats = new JustFloatParser(profile.justFloatChannels ?? 4);
   }
   setRules(profile: OpenThingProfile) {
     this.secrets = secretKeys(profile.attributes);
-    this.rules = new RxRules([...profile.attributes, ...profile.actions]);
+    const items = [...profile.attributes, ...profile.actions];
+    this.rules = new RxRules(items);
+    this.ids.clear();
+    for (const item of items) {
+      this.ids.set(item.key, item.id);
+      this.ids.set(item.legacyId, item.id);
+    }
   }
   record(
     direction: Frame['direction'],
@@ -132,7 +132,6 @@ export class BoundedStreamDemuxer {
     };
   }
   reset() {
-    if (this.improv) this.improv = new ImprovDecoder();
     this.resetLine();
   }
   private resetLine() {
@@ -167,7 +166,7 @@ export class BoundedStreamDemuxer {
     }
     const csv = this.csv ? fireWater(frame.text, this.channels) : undefined;
     if (csv) return Object.assign(frame, { kind: 'telemetry' as const, samples: csv });
-    Object.assign(frame, parse(frame.text.trim(), this.channels));
+    Object.assign(frame, parse(frame.text.trim(), this.channels, this.ids));
     this.rules.apply(frame, this.pendingId);
     return frame;
   }
@@ -211,10 +210,7 @@ export class BoundedStreamDemuxer {
       else if (this.length < this.line.length) this.line[this.length++] = b;
       else this.overflow = true;
     };
-    for (const b of input) {
-      if (this.improv) this.improv.push(b, text, this.onImprov);
-      else text(b);
-    }
+    for (const b of input) text(b);
     return out;
   }
 }

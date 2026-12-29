@@ -34,10 +34,10 @@ export type ExtractorRule = {
   | { mode: 'binary-offset'; header?: string; byteOffset: number; dataType: BinaryType }
 );
 export const defaultRules: ExtractorRule[] = [
-  { id: 'weight', name: '实时重量', mode: 'json-path', path: 'weight.value', unit: 'g' },
-  { id: 'temperature', name: '环境温度', mode: 'json-path', path: 'dht.temp', unit: '°C' },
-  { id: 'humidity', name: '环境湿度', mode: 'json-path', path: 'dht.humi', unit: '%RH' },
-  { id: 'light', name: '光照强度', mode: 'json-path', path: 'light', unit: 'lux' },
+  { id: 'ch1', name: '通道 1 电压', mode: 'json-path', path: 'ch1', unit: 'V' },
+  { id: 'ch2', name: '通道 2 电流', mode: 'json-path', path: 'ch2', unit: 'mA' },
+  { id: 'ch3', name: '通道 3 读数', mode: 'json-path', path: 'ch3', unit: '' },
+  { id: 'ch4', name: '通道 4 读数', mode: 'json-path', path: 'ch4', unit: '' },
 ];
 export function summary(r: ExtractorRule) {
   switch (r.mode) {
@@ -222,7 +222,7 @@ export class Measurement {
     s.count++;
   }
 }
-export const EXTRACTOR_STORAGE_KEY = 'serialforge.extractorRules.v1';
+export const EXTRACTOR_STORAGE_KEY = 'serialforge.extractorRules.v2';
 
 export class CustomExtractorEngine {
   readonly points = new Map<string, Measurement>();

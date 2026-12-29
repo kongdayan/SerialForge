@@ -7,19 +7,6 @@ import {
 } from '../types';
 import { lookupUsbChip } from './usbChipDb';
 
-type Pulse = Signals & { ms?: number };
-export const resetSequences = {
-  'classic-esp32': [{ dtr: false, rts: true, ms: 100 }, { dtr: true, rts: false, ms: 50 }, { dtr: false }],
-  'esp-usb-jtag': [
-    { rts: false, dtr: false, ms: 100 },
-    { dtr: true, rts: false, ms: 100 },
-    { rts: true },
-    { dtr: false, rts: true, ms: 100 },
-    { rts: false, dtr: false },
-  ],
-  'dtr-pulse': [{ dtr: true, ms: 100 }, { dtr: false }],
-} satisfies Record<string, Pulse[]>;
-export type ResetSequence = keyof typeof resetSequences;
 export class WebSerialTransport extends TransportBase implements ITransportAdapter {
   readonly id = 'serial';
   readonly kind = 'web-serial';
@@ -59,13 +46,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
     if (!serial?.requestPort) throw Error('存在同型号设备，请手动选择串口');
     return serial.requestPort();
   }
-  connect(options: TransportConnectOptions = {}) {
-    return this.open(options);
-  }
-  private async open(
-    { sessionEpoch = this.epoch + 1, ...settings }: TransportConnectOptions,
-    borrowed?: SerialPort,
-  ) {
+  async connect({ sessionEpoch = this.epoch + 1, ...settings }: TransportConnectOptions = {}) {
     if (this.state !== 'disconnected') throw Error('请先断开当前连接');
     this.epoch = sessionEpoch;
     this.generation++;
@@ -76,7 +57,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
         throw Error('波特率应为 1–12000000');
       if (!this.selected && !globalThis.navigator?.serial)
         throw Error('当前环境不支持 Web Serial，请使用桌面 Chrome / Edge');
-      const port = borrowed ?? (await this.choosePort());
+      const port = await this.choosePort();
       this.port = port;
       const info = port.getInfo?.() ?? {};
       this.label = lookupUsbChip(info.usbVendorId, info.usbProductId);
@@ -222,24 +203,12 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
     const s = await this.port.getSignals();
     return { cts: s.clearToSend, dsr: s.dataSetReady, dcd: s.dataCarrierDetect, ri: s.ringIndicator };
   }
-  async reset(sequence: ResetSequence | Pulse[]) {
+  async reset(mode: 'dtr-pulse' | 'rts-pulse' = 'dtr-pulse') {
     const generation = this.generation;
-    const pulses: Pulse[] = typeof sequence === 'string' ? resetSequences[sequence] : sequence;
-    for (const { ms, ...signals } of pulses) {
-      if (this.generation !== generation) throw Error('连接已变更');
-      await this.setSignals(signals);
-      if (ms) await new Promise((r) => setTimeout(r, ms));
-    }
-  }
-  async detachNativePort() {
-    await this.disconnect();
-    const port = this.port;
-    this.selected = this.port = undefined;
-    return port ?? null;
-  }
-  async reattachNativePort(port: SerialPort, options: TransportConnectOptions) {
-    if (this.state !== 'disconnected') throw Error('串口正在使用');
-    this.selected = port;
-    await this.open(options, port);
+    const pin = mode === 'dtr-pulse' ? 'dtr' : 'rts';
+    await this.setSignals({ [pin]: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (this.generation !== generation) throw Error('连接已变更');
+    await this.setSignals({ [pin]: false });
   }
 }

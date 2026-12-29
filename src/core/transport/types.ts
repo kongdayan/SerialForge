@@ -51,8 +51,6 @@ export interface ITransportAdapter {
   changeBaudRate?(baudRate: number): Promise<void>;
   setSignals?(signals: Signals): Promise<void>;
   getSignals?(): Promise<{ cts: boolean; dsr: boolean; dcd: boolean; ri: boolean }>;
-  detachNativePort?(): Promise<SerialPort | null>;
-  reattachNativePort?(port: SerialPort, options: TransportConnectOptions): Promise<void>;
   onChunk(cb: (chunk: RawRxChunk) => void): () => void;
   onStateChange(cb: (state: TransportLifecycleState) => void): () => void;
   onRecoverableError(cb: (err: TransportErrorEvent) => void): () => void;

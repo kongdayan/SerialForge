@@ -2,7 +2,7 @@
 import { it, expect, afterEach, vi } from 'vitest';
 import { PipelineBridge } from '../../src/workers/PipelineBridge';
 import { SessionRecorder } from '../../src/core/recording/SessionRecorder';
-import { smartScaleProfile } from '../../src/profiles/builtin/smartScaleProfile';
+import { genericSerialProfile } from '../../src/profiles/builtin/genericSerialProfile';
 import { recoverSegmentedCapture } from '../../src/core/recording/SegmentedCapture';
 
 const { WorkerStub } = vi.hoisted(() => {
@@ -81,10 +81,10 @@ it('T16 writes only redacted packets through the actual worker queue and closes 
   vi.stubGlobal('navigator', { storage: { getDirectory: async () => dir } });
   await import('../../src/workers/recording.worker');
   const recorder = new SessionRecorder();
-  recorder.start(smartScaleProfile);
+  recorder.start(genericSerialProfile);
   const stub = WorkerStub.current;
   const packet = { timestampUs: 123, bytes: new TextEncoder().encode('password=never-store') };
-  recorder.record({ ...packet, direction: 'event' }, 'flash');
+  recorder.record({ ...packet, direction: 'event' }, 'event');
   recorder.record({ ...packet, direction: 'tx' });
   expect(recorder.backlogBytes).toBeGreaterThan(0);
   recorder.stop();
@@ -99,7 +99,7 @@ it('T16 writes only redacted packets through the actual worker queue and closes 
   for (const bytes of disk.values())
     expect(new TextDecoder().decode(Uint8Array.from(bytes))).not.toContain('never-store');
   expect(recoverSegmentedCapture(Uint8Array.from(disk.get('000001.bin')!)).map((r) => r.recordType)).toEqual([
-    'flash',
+    'event',
     'tx',
   ]);
 });
@@ -108,14 +108,14 @@ it('falls back to memory when sync access is refused and seals the queue before 
   vi.stubGlobal('navigator', { storage: { getDirectory: vi.fn() } });
   const recorder = new SessionRecorder();
   const packet = { timestampUs: 123, direction: 'rx' as const, bytes: Uint8Array.of(1) };
-  recorder.start(smartScaleProfile);
+  recorder.start(genericSerialProfile);
   recorder.record(packet);
   WorkerStub.current.onmessage!({ data: { error: 'denied' } });
   expect(recorder.usingOPFS).toBe(false);
   expect(recorder.active).toBe(true);
   expect(recorder.capture?.packets).toHaveLength(1);
   recorder.stop();
-  recorder.start(smartScaleProfile, 'redacted', 1024 ** 2 + 10);
+  recorder.start(genericSerialProfile, 'redacted', 1024 ** 2 + 10);
   WorkerStub.current.onmessage!({ data: { ready: true } });
   recorder.record(packet);
   expect(recorder.active).toBe(false);

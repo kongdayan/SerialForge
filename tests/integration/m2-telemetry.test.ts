@@ -5,25 +5,54 @@ import { JustFloatParser } from '../../src/core/protocol/demux/vofa';
 import { MemoryBudgetManager } from '../../src/core/telemetry/MemoryBudgetManager';
 import { RingBuffer } from '../../src/core/telemetry/RingBuffer';
 import { SessionRuntime } from '../../src/core/session/SessionRuntime';
-import { SmartScaleSimulatorTransport } from '../../src/core/transport/simulator/SmartScaleSimulatorTransport';
-import { smartScaleProfile as p } from '../../src/profiles/builtin/smartScaleProfile';
+import { GenericSerialSimulatorTransport } from '../../src/core/transport/simulator/GenericSerialSimulatorTransport';
+import { genericSerialProfile as p } from '../../src/profiles/builtin/genericSerialProfile';
 const binary = { ...p, enabledDemuxers: ['justfloat'], justFloatChannels: 4 };
 afterEach(() => vi.useRealTimers());
 it('parses FireWater only when selected, preserving missing lanes and mixed text', () => {
-  const data = new TextEncoder().encode('DHT: 1.5, , -2, NaN\n1,2,3,4\nOK\n1,2,3,4,5\n');
+  const data = new TextEncoder().encode('ch: 1.5, , -2, NaN\n1,2,3,4\nOK\n1,2,3,4,5\n');
   expect(new BoundedStreamDemuxer().push(data)[0]?.samples).toBeUndefined();
   const frames = new BoundedStreamDemuxer({ ...p, enabledDemuxers: ['firewater'] }).push(data);
-  expect(frames[0]!.samples).toEqual({ weight: 1.5, humi: -2 });
-  expect(frames[1]!.samples).toEqual({ weight: 1, temp: 2, humi: 3, light: 4 });
+  expect(frames[0]!.samples).toEqual({ ch1: 1.5, ch3: -2 });
+  expect(frames[1]!.samples).toEqual({ ch1: 1, ch2: 2, ch3: 3, ch4: 4 });
   expect(frames[2]!.ack).toBe(true);
   expect(frames[3]!.samples).toBeUndefined();
+});
+it.each(['ndjson', 'firewater'])('streams four %s channels and applies new reporting periods', async (mode) => {
+  vi.useFakeTimers();
+  const simulator = new GenericSerialSimulatorTransport();
+  const session = new SessionRuntime(simulator, { ...p, enabledDemuxers: [mode, 'line-matcher'] }, 0);
+  const lines: string[] = [];
+  simulator.onChunk(({ bytes }) => lines.push(new TextDecoder().decode(bytes).trimEnd()));
+  await session.connect();
+  try {
+    expect(lines).toEqual([
+      'device/00:1A:2B:3C:4D:5E',
+      'Auth node=gateway-01, token=********',
+      'Connected to 192.168.1.100',
+    ]);
+    await vi.advanceTimersByTimeAsync(10);
+    const samples = { ch1: 0.06, ch2: 12.75, ch3: -1, ch4: 0.1 };
+    if (mode === 'firewater') expect(lines[3]).toBe('ch: 0.06, 12.75, -1, 0.1');
+    else expect(JSON.parse(lines[3]!)).toEqual({ seq: 1, ts_us: 10000, ...samples });
+    expect(session.logs.view('telemetry').at(0)?.samples).toEqual(samples);
+    await session.command('uart.period', 'set', 50);
+    await vi.advanceTimersByTimeAsync(149);
+    expect(session.ring.total).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.ring.total).toBe(4);
+    if (mode === 'ndjson') expect(JSON.parse(lines.at(-1)!)).toMatchObject({ seq: 4, ts_us: 160000 });
+    expect(session.items['ch2.value']?.reportedValue).toBe(session.logs.view('telemetry').at(3)?.samples?.ch2);
+  } finally {
+    await session.disconnect();
+  }
 });
 it('parses split JustFloat and non-finite gaps, enforcing the exact little-endian sentinel', () => {
   const data = new Uint8Array(new Float32Array([1, NaN, -Infinity, 4, Infinity]).buffer);
   const d = new BoundedStreamDemuxer(binary);
   const frames = Array.from(data, (b) => d.push(Uint8Array.of(b))).flat();
   expect(frames).toHaveLength(1);
-  expect(frames[0]?.samples).toEqual({ weight: 1, light: 4 });
+  expect(frames[0]?.samples).toEqual({ ch1: 1, ch4: 4 });
   const parser = new JustFloatParser();
   const bad = data.slice();
   bad[19] = 0;
@@ -33,7 +62,7 @@ it('parses split JustFloat and non-finite gaps, enforcing the exact little-endia
 });
 it('batches one second at 50 kHz and 1 MB/s into 100 terminal summaries', async () => {
   vi.useFakeTimers();
-  const t = new SmartScaleSimulatorTransport(),
+  const t = new GenericSerialSimulatorTransport(),
     s = new SessionRuntime(t, binary);
   await s.connect();
   try {

@@ -453,7 +453,7 @@ export function OscilloscopeCanvas() {
           {channels.map((ch, idx) => (
             <button
               key={ch.id}
-              aria-label={'通道 ' + ch.name}
+              aria-label={ch.name.startsWith('通道 ') ? ch.name : '通道 ' + ch.name}
               aria-pressed={visibleMask[idx]}
               onClick={() =>
                 setVisibleMask((prev) => {

@@ -12,7 +12,7 @@ import {
   remainingStorage,
   recoveredCapture,
 } from '../../src/core/recording/SessionRecorder';
-import { smartScaleProfile } from '../../src/profiles/builtin/smartScaleProfile';
+import { genericSerialProfile } from '../../src/profiles/builtin/genericSerialProfile';
 const enc = new TextEncoder(),
   dec = new TextDecoder();
 const record = {
@@ -40,7 +40,7 @@ it('T12 stops at the first malformed or incomplete frame, retaining earlier segm
   }
   const replay = recoveredCapture(
     Uint8Array.of(...first, ...second, ...last.slice(0, -1)),
-    smartScaleProfile,
+    genericSerialProfile,
     'redacted',
   );
   expect(replay.packets).toHaveLength(2);
@@ -80,8 +80,8 @@ it('records typed events and honors raw opt-in and storage quota estimates', asy
   expect(await remainingStorage()).toBe(777);
   for (const mode of ['redacted', 'raw'] as const) {
     const recorder = new SessionRecorder(4096, () => 42);
-    recorder.start(smartScaleProfile, mode);
-    for (const type of ['connect', 'reset', 'baud', 'trigger', 'drop', 'flash', 'disconnect'] as const)
+    recorder.start(genericSerialProfile, mode);
+    for (const type of ['connect', 'reset', 'baud', 'trigger', 'drop', 'event', 'disconnect'] as const)
       recorder.record({ direction: 'event', timestampUs: 5, bytes: enc.encode('token=disk-secret') }, type);
     recorder.stop();
     const bytes = Uint8Array.from(recorder.memory.segments[0]!.flatMap((b) => [...b]));
@@ -94,8 +94,8 @@ it('records typed events and honors raw opt-in and storage quota estimates', asy
   }
 });
 it('T16 suppresses custom profile secrets in nested JSON and unquoted text', () => {
-  const profile = structuredClone(smartScaleProfile);
-  profile.attributes.find((a) => a.id === 'wifi.config')!.fields![1]!.key = 'accessCode';
+  const profile = structuredClone(genericSerialProfile);
+  profile.attributes.find((a) => a.id === 'net.auth')!.fields![1]!.key = 'accessCode';
   const recorder = new SessionRecorder();
   recorder.start(profile);
   for (const text of ['{"value":{"accessCode":"custom-secret"}}', 'accessCode=custom-secret with spaces'])

@@ -11,15 +11,13 @@ import { OscilloscopeCanvas } from '../renderers/scope/OscilloscopeCanvas';
 import { StreamConsole } from '../renderers/terminal/StreamConsole';
 import { update, useBench } from '../stores/workbench';
 
-import { Toolbox } from '../features/Toolbox';
 import { LiveDataExtractorPanel } from '../features/extractor/LiveDataExtractorPanel';
 
 const views = [
   ['console', '串口收发助手'],
   ['extractor', '实时数据解析'],
-  ['model', '设备参数与物模型'],
+  ['model', '参数与指令表'],
   ['scope', '波形示波与频谱'],
-  ['tools', '烧录·配网·质检工具'],
 ] as const;
 export function App() {
   const lab = useBench((s) => s.playground);
@@ -142,7 +140,6 @@ export function App() {
             {view === 'scope' && <OscilloscopeCanvas />}
             {view === 'extractor' && <LiveDataExtractorPanel />}
             {view === 'model' && <ThingModelPanel />}
-            {view === 'tools' && <Toolbox />}
             {divided && divider('height')}
             <StreamConsole active={consoleVisible} />
           </div>
