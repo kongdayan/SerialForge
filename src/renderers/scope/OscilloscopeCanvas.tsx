@@ -8,6 +8,7 @@ import { useBench, update, message } from '../../stores/workbench';
 import type { Channel } from '../../profiles/schema/openThingSchema';
 import type { RingBuffer } from '../../core/telemetry/RingBuffer';
 
+type Track = { ring: RingBuffer; index: number };
 type Point = { x: number; y: number };
 function palette(canvas: HTMLCanvasElement, channels: Channel[]) {
   const style = getComputedStyle(canvas);
@@ -22,7 +23,7 @@ function palette(canvas: HTMLCanvasElement, channels: Channel[]) {
 }
 function render(
   ctx: CanvasRenderingContext2D,
-  ring: RingBuffer,
+  tracks: Track[],
   channels: Channel[],
   w: number,
   h: number,
@@ -43,17 +44,12 @@ function render(
   const width = right - left,
     laneCount = Math.max(1, activeIndices.length),
     lane = bottom / laneCount;
-  const { end, start, limit } = view;
+  const { end, start } = view;
   gl?.begin(w, h);
-  const first = ring.lowerBound(start);
-  const xAt = (i: number) => left + (width * (ring.time(i) - start)) / (seconds * 1e6);
-  const cursor = hover && hover.x >= left && hover.x <= right && ring.length ? hover : null;
-  let inspect = limit - 1;
-  if (cursor) {
-    const time = start + ((cursor.x - left) / width) * seconds * 1e6;
-    inspect = Math.min(ring.lowerBound(time), limit - 1);
-    if (inspect > first && time - ring.time(inspect - 1) < ring.time(inspect) - time) inspect--;
-  }
+  const cursor =
+    hover && hover.x >= left && hover.x <= right && tracks.some((t) => t.ring.length) ? hover : null;
+  const cursorTime = cursor ? start + ((cursor.x - left) / width) * (end - start) : end;
+  const xAt = (time: number) => left + (width * (time - start)) / (end - start);
   const label = (
     s: string,
     x: number,
@@ -102,10 +98,14 @@ function render(
     const channel = channels[c]!;
     const color = theme.colors[c]!,
       y = lane * slotIndex;
-    const segments = traces[c]!.build(ring, c, first, width, limit, !!gl);
+    const { ring, index } = tracks[c]!;
+    const first = ring.lowerBound(start);
+    const limit = ring.lowerBound(end + 1);
+    const inspect = cursor ? Math.min(limit - 1, ring.nearest(cursorTime)) : limit - 1;
+    const segments = traces[c]!.build(ring, index, first, width, limit, !!gl);
     const min = Math.min(...segments.map((s) => s.min)),
       max = Math.max(...segments.map((s) => s.max));
-    const current = ring.get(inspect, c);
+    const current = inspect >= first ? ring.get(inspect, index) : undefined;
     const mid = y + lane / 2;
     const pad = w < 480 ? 9 : 15;
     ctx.fillStyle = color;
@@ -140,13 +140,13 @@ function render(
     }
     if (current !== undefined) {
       ctx.beginPath();
-      ctx.arc(xAt(inspect), mapY(current), cursor ? 4 : 2.5, 0, Math.PI * 2);
+      ctx.arc(xAt(ring.time(inspect)), mapY(current), cursor ? 4 : 2.5, 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.fill();
     }
   });
   if (cursor) {
-    const x = xAt(inspect);
+    const x = xAt(cursorTime);
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     line(x, 0, x, bottom, theme.ink);
@@ -155,14 +155,7 @@ function render(
     const pos = Math.max(left, Math.min(right - 78, x - 39));
     ctx.fillStyle = theme.ink;
     ctx.fillRect(pos, bottom, 78, 22);
-    label(
-      ((ring.time(inspect) - end) / 1e6).toFixed(3) + ' s',
-      pos + 39,
-      bottom + 15,
-      theme.well,
-      11,
-      'center',
-    );
+    label(((cursorTime - end) / 1e6).toFixed(3) + ' s', pos + 39, bottom + 15, theme.well, 11, 'center');
   }
   const marks = marker == null ? [] : [{ at: (marker - start) / (end - start), name: '◆' }];
   cursors?.forEach((at, i) => marks.push({ at, name: i ? 'B' : 'A' }));
@@ -173,11 +166,30 @@ function render(
     line(x, 0, x, bottom, theme.ink);
     label(name, x + 3, 13, theme.ink);
   }
-  if (!ring.length) label('等待遥测数据', (left + right) / 2, bottom / 2, theme.muted, 13, 'center');
+  if (!tracks.some((t) => t.ring.length))
+    label('等待遥测数据', (left + right) / 2, bottom / 2, theme.muted, 13, 'center');
 }
 export function OscilloscopeCanvas() {
   const runtime = useBench((s) => s.runtime);
-  const channels = runtime.profile.channels;
+  // Independent clocks keep sparse measurements from creating gaps in a
+  // profile channel or changing its sampling rate for FFT analysis.
+  const { channels, tracks } = useMemo(() => {
+    const channels = [...runtime.profile.channels];
+    const tracks = channels.map((_, index) => ({ ring: runtime.ring, index }));
+    for (const { rule, trace } of runtime.extractor.points.values()) {
+      if (!trace) continue;
+      channels.push({
+        id: 'extract:' + rule.id,
+        name: rule.name,
+        path: rule.id,
+        unit: rule.unit ?? '',
+        precision: rule.precision ?? 2,
+        color: ['violet', 'cyan', 'emerald', 'amber', 'vermilion'][tracks.length % 5]!,
+      });
+      tracks.push({ ring: trace, index: 0 });
+    }
+    return { channels, tracks };
+  }, [runtime]);
   const theme = useBench((s) => s.theme);
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
@@ -185,7 +197,15 @@ export function OscilloscopeCanvas() {
   const [seconds, setSeconds] = useState(5);
   const [paused, setPaused] = useState(false);
   const [visibleMask, setVisibleMask] = useState(() => channels.map(() => true));
-  const frozen = useRef<RingBuffer | null>(null);
+  const frozen = useRef<Track[] | null>(null);
+  function freeze(hold: boolean) {
+    const profile = runtime.freeze(hold);
+    if (!profile) return null;
+    return tracks.map(({ ring, index }) => ({
+      ring: ring === runtime.ring ? profile : ring.snapshot(),
+      index,
+    }));
+  }
   const gpu = useRef<HTMLCanvasElement>(null);
   const windowRef = useRef<WindowData | null>(null);
   const jump = useBench((s) => s.jump);
@@ -199,13 +219,14 @@ export function OscilloscopeCanvas() {
   const drag = useRef<number | null>(null);
   const [marker, setMarker] = useState<number>();
   const [armed, setArmed] = useState(true);
+  const selected = tracks[channel] ?? tracks[0]!;
   const trigger = useMemo(
-    () => new TriggerEngine(mode, channel, edge, level),
+    () => new TriggerEngine(mode, selected.index, edge, level),
     [mode, channel, edge, level, seconds, runtime],
   );
   function arm() {
-    trigger.arm(runtime.ring.total);
-    frozen.current = runtime.freeze(false);
+    trigger.arm(selected.ring.total);
+    frozen.current = freeze(false);
     setArmed(true);
     setMarker(undefined);
     setPaused(false);
@@ -213,14 +234,6 @@ export function OscilloscopeCanvas() {
   useEffect(() => {
     arm();
   }, [trigger]);
-  useEffect(() => {
-    if (jump?.from !== 'console') return;
-    const i = runtime.ring.findFrame(jump.frameId);
-    if (i < 0) return message('对应采样已移出缓冲区');
-    frozen.current = runtime.freeze(true);
-    setMarker(runtime.ring.time(i));
-    setPaused(true);
-  }, [jump, runtime]);
   function pause() {
     if (paused) arm();
     else setPaused(true);
@@ -258,7 +271,7 @@ export function OscilloscopeCanvas() {
     return () => window.removeEventListener('keydown', key);
   }, [paused, trigger]);
   useEffect(() => {
-    frozen.current = runtime.freeze(false);
+    frozen.current = freeze(false);
     setChannel(0);
     setPaused(false);
     setVisibleMask(channels.map(() => true));
@@ -266,6 +279,14 @@ export function OscilloscopeCanvas() {
       runtime.freeze(false);
     };
   }, [runtime, channels]);
+  useEffect(() => {
+    if (jump?.from !== 'console') return;
+    const i = runtime.ring.findFrame(jump.frameId);
+    if (i < 0) return message('对应采样已移出缓冲区');
+    frozen.current = freeze(true);
+    setMarker(runtime.ring.time(i));
+    setPaused(true);
+  }, [jump, runtime]);
   const renderer = useRef<WebGlScopeRenderer | undefined>(undefined);
   const dirty = useRef(true);
   useEffect(() => {
@@ -303,9 +324,9 @@ export function OscilloscopeCanvas() {
     };
   }, [runtime]);
   useEffect(() => {
-    if (paused) frozen.current ??= runtime.freeze(true);
-    else if (armed && mode === 'Normal') frozen.current ??= runtime.freeze(true);
-    else if (armed) frozen.current = runtime.freeze(false);
+    if (paused) frozen.current ??= freeze(true);
+    else if (armed && mode === 'Normal') frozen.current ??= freeze(true);
+    else if (armed) frozen.current = freeze(false);
     const el = canvas.current!,
       layer = gpu.current!,
       ctx = el.getContext('2d');
@@ -335,7 +356,7 @@ export function OscilloscopeCanvas() {
     const frame = () => {
       if (document.hidden) return;
       if (dpr !== window.devicePixelRatio) resize();
-      const live = runtime.ring;
+      const live = selected.ring;
       const span = seconds * 1e6;
       if (!paused && mode !== 'Off') {
         const period =
@@ -343,7 +364,7 @@ export function OscilloscopeCanvas() {
         const post = period > 0 ? Math.min(span / 2, period * live.capacity * 0.45) : span / 2;
         const hit = trigger.scan(live, post);
         if (hit != null) {
-          frozen.current = runtime.freeze(true);
+          frozen.current = freeze(true);
           shot = hit;
           heldAt = performance.now();
           setMarker(hit);
@@ -352,25 +373,27 @@ export function OscilloscopeCanvas() {
           if (trigger.latched) setPaused(true);
           last = -1;
         } else if (mode === 'Auto' && frozen.current && performance.now() - heldAt > 1000) {
-          frozen.current = runtime.freeze(false);
+          frozen.current = freeze(false);
           shot = undefined;
           setMarker(undefined);
           setArmed(true);
         }
       }
-      const ring = frozen.current ?? live;
-      if (w > 130 && h > 70 && (dirty.current || last !== ring.total || lastHover !== pointer.current)) {
+      const sources = frozen.current ?? tracks;
+      const ring = (sources[channel] ?? sources[0]!).ring;
+      const version = sources.reduce((n, t) => n + t.ring.total, 0);
+      if (w > 130 && h > 70 && (dirty.current || last !== version || lastHover !== pointer.current)) {
         dirty.current = false;
-        last = ring.total;
+        last = version;
         lastHover = pointer.current;
-        const latest = ring.length ? ring.time(ring.total - 1) : 0;
+        const latest = Math.max(...sources.map((t) => (t.ring.length ? t.ring.time(t.ring.total - 1) : 0)));
         const end = shot == null ? latest : Math.min(latest, shot + span / 2);
         const limit = end === latest ? ring.total : Math.min(ring.total, ring.lowerBound(end + 1));
         const view = { ring, start: end - span, end, limit };
         windowRef.current = view;
         render(
           ctx,
-          ring,
+          sources,
           channels,
           w,
           h,
@@ -507,8 +530,8 @@ export function OscilloscopeCanvas() {
               value={level}
               onChange={(e) => setLevel(+e.target.value)}
             />
-            <span className="text-amber">{armed ? '等待触发 · Armed' : '已触发 · Triggered'}</span>
-            <button onClick={arm}>Re-arm</button>
+            <span className="text-amber">{armed ? '等待触发' : '已触发'}</span>
+            <button onClick={arm}>重新布防</button>
           </>
         )}
         <span className="spacer" />
@@ -522,7 +545,7 @@ export function OscilloscopeCanvas() {
       {(dual || fft) && (
         <ScopeAnalysis
           windowRef={windowRef}
-          channel={channel}
+          channel={selected.index}
           cursors={dual ? cursors : undefined}
           fft={fft}
           requireRate={
@@ -538,7 +561,7 @@ export function OscilloscopeCanvas() {
         />
         <canvas
           ref={canvas}
-          aria-label="四通道实时波形"
+          aria-label={channels.length === 4 ? '四通道实时波形' : channels.length + ' 通道实时波形'}
           className="absolute inset-0 w-full h-full cursor-crosshair"
           style={{ touchAction: 'none' }}
           onPointerDown={(e) => {

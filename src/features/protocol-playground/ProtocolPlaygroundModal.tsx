@@ -293,7 +293,7 @@ export function ProtocolPlaygroundModal() {
   const selected = options.find((o) => o.key === key) ?? options[0];
   const [tab, setTab] = useState('收发测试');
   return (
-    <Modal close={close} title="协议实验室">
+    <Modal close={close} title="协议测试与代码生成">
       <div className="lab-tabs row p-3">
         {['收发测试', 'PROTOCOL.md', 'serialforge_protocol.h'].map((name) => (
           <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>

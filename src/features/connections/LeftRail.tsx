@@ -1,7 +1,3 @@
-import { CalibrationButton } from '../calibration/WeightCalibrationWizardModal';
-import { FactoryQcModal } from '../automation/FactoryQcModal';
-import { EspFlasherDrawer } from '../esp/EspFlasherDrawer';
-import { ImprovWifiModal } from '../esp/ImprovWifiModal';
 import { SessionSwitcher, TransportOptions } from './TransportOptions';
 import { PollControls, ProtocolOptions, ReplayControls, RecordControls } from './SessionTools';
 import {
@@ -211,7 +207,6 @@ function ScaleBench({ connected }: { connected: boolean }) {
         <Scale />
         去皮清零
       </button>
-      <CalibrationButton />
     </section>
   );
 }
@@ -221,12 +216,12 @@ export function LeftRail() {
     runtime,
     settings,
     slot: {
-      transports: { simulator, websocket },
+      transports: { websocket },
     },
   } = useBench();
   useRefresh();
-  const [tool, setTool] = useState('');
-  const close = () => setTool('');
+
+  const [, refresh] = useState(0);
   const connected = runtime.state === 'connected';
   const busy = runtime.state === 'connecting' || runtime.state === 'closing';
   const idle = runtime.state === 'disconnected';
@@ -235,7 +230,7 @@ export function LeftRail() {
     <aside className="rail pane">
       <h2>
         <Cable />
-        设备连接
+        串口与连接
       </h2>
       <div className="overflow-y-auto">
         <SessionSwitcher />
@@ -247,12 +242,16 @@ export function LeftRail() {
               value={source}
               onChange={(e) => changeSource(e.target.value as Source)}
             >
-              <option value="simulator">{simulator.label}</option>
-              <option value="serial">Web Serial</option>
-              <option value="usb">WebUSB (Android OTG / 免驱)</option>
-              <option value="ble">Web Bluetooth (BLE UART)</option>
-              <option value="websocket">WebSocket 远程串口桥</option>
-              <option value="replay">录制回放 · Replay &amp; 故障注入</option>
+              <option value="serial">Web Serial (物理串口)</option>
+              <option value="simulator">
+                {runtime.profile.enabledDemuxers.includes('justfloat')
+                  ? '内置设备仿真源 (50 kHz)'
+                  : '内置设备仿真源 (100Hz)'}
+              </option>
+              <option value="usb">WebUSB (OTG免驱)</option>
+              <option value="ble">蓝牙串口 (BLE)</option>
+              <option value="websocket">WebSocket 远程串口</option>
+              <option value="replay">录波文件回放</option>
             </select>
           </label>
           {source === 'replay' && <ReplayControls />}
@@ -286,27 +285,28 @@ export function LeftRail() {
           </button>
           {runtime.state === 'fault' && <div className="text-vermilion">{runtime.lastError}</div>}
         </section>
-        {source !== 'replay' && (
-          <section className="rail-block">
-            <h3>设备工具</h3>
-            <div className="row flex-wrap">
-              <button className={runtime.improv.detected ? 'accent' : ''} onClick={() => setTool('wifi')}>
-                Improv Wi-Fi
-              </button>
-              {(source === 'serial' || source === 'simulator') && (
-                <button disabled={!connected} onClick={() => setTool('flash')}>
-                  固件烧录
-                </button>
-              )}
-              <button disabled={!connected || runtime.readOnly} onClick={() => setTool('qc')}>
-                出厂质检
-              </button>
-            </div>
-            {tool === 'wifi' && <ImprovWifiModal close={close} />}
-            {tool === 'flash' && <EspFlasherDrawer close={close} />}
-            {tool === 'qc' && <FactoryQcModal close={close} />}
-          </section>
-        )}
+        <section className="rail-block byte-counts">
+          <h3>
+            收发统计
+            <span className="spacer" />
+            <button
+              onClick={() => {
+                runtime.resetByteCounts();
+                refresh((n) => n + 1);
+              }}
+            >
+              计数清零
+            </button>
+          </h3>
+          <div className="row">
+            <b className="text-cyan">RX</b>累计接收字节
+            <output aria-label="RX 累计字节">{runtime.rxBytes}</output>
+          </div>
+          <div className="row">
+            <b className="text-amber">TX</b>累计发送字节
+            <output aria-label="TX 累计字节">{runtime.txBytes}</output>
+          </div>
+        </section>
         {source !== 'replay' && <ProtocolOptions />}
         {source === 'simulator' && !runtime.readOnly && runtime.items['weight.value'] && (
           <ScaleBench connected={connected} />
@@ -333,7 +333,7 @@ export function LeftRail() {
             </label>
             <button disabled={!connected} onClick={pollAll}>
               <RefreshCw />
-              全部查询 · Poll All
+              全部读取
             </button>
             <PollControls />
           </section>

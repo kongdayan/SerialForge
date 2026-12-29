@@ -1,8 +1,20 @@
+import { QuickCommands } from './QuickCommands';
+import { download } from '../../features/files';
+import type { ManualChecksum } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { parseAnsi } from './ansi';
 import { synthesizeRxTemplate } from '../../core/protocol/matcher/TypedRxMatcher';
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Terminal, ArrowDownToLine, SendHorizontal, Trash2 } from 'lucide-react';
-import { update, message, configure, dispatch, select, useBench, useRefresh } from '../../stores/workbench';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Terminal, Download, SendHorizontal, Trash2 } from 'lucide-react';
+import {
+  cycleManual,
+  update,
+  message,
+  configure,
+  dispatch,
+  select,
+  useBench,
+  useRefresh,
+} from '../../stores/workbench';
 import { formatHexAsciiColumns } from '../../core/protocol/hex';
 import { EOL, type Eol } from '../../core/protocol/eol';
 import type { Frame } from '../../core/protocol/demux/BoundedStreamDemuxer';
@@ -11,10 +23,12 @@ const height = 24;
 const RecordLine = memo(function RecordLine({
   frame,
   hex,
+  timestamp,
   selected,
 }: {
   frame: Frame;
   hex: boolean;
+  timestamp: boolean;
   selected: boolean;
 }) {
   const spans = parseAnsi(frame.text);
@@ -44,22 +58,30 @@ const RecordLine = memo(function RecordLine({
   const cols = hex ? formatHexAsciiColumns(frame.rawBytes) : null;
   return (
     <div data-frame={frame.frameId} className={'log-line ' + frame.kind + (selected ? ' selected' : '')}>
-      <time
-        {...(frame.kind === 'telemetry'
-          ? {
-              role: 'button',
-              tabIndex: 0,
-              title: '定位波形',
-              onClick: jump,
-              onKeyDown: (e) => {
-                if (e.key === 'Enter') jump();
-              },
-            }
-          : {})}
-      >
-        {new Date(frame.timestampUs / 1000).toTimeString().slice(0, 8)}.
-        {String(Math.floor(frame.timestampUs / 1000) % 1000).padStart(3, '0')}
-      </time>
+      {timestamp ? (
+        <time
+          {...(frame.kind === 'telemetry'
+            ? {
+                role: 'button',
+                tabIndex: 0,
+                title: '定位波形',
+                onClick: jump,
+                onKeyDown: (e) => {
+                  if (e.key === 'Enter') jump();
+                },
+              }
+            : {})}
+        >
+          {new Date(frame.timestampUs / 1000).toTimeString().slice(0, 8)}.
+          {String(Math.floor(frame.timestampUs / 1000) % 1000).padStart(3, '0')}
+        </time>
+      ) : (
+        frame.kind === 'telemetry' && (
+          <button title="定位波形" onClick={jump}>
+            ↗
+          </button>
+        )
+      )}
       <b
         className={
           frame.direction === 'tx' ? 'text-amber' : frame.direction === 'rx' ? 'text-cyan' : 'text-emerald'
@@ -108,7 +130,10 @@ const RecordLine = memo(function RecordLine({
   );
 });
 function ManualTx() {
-  const { manual, mode, eol, runtime, preview, selection } = useBench();
+  const { manual, mode, eol, runtime, preview, selection, checksum } = useBench();
+  const [interval, setIntervalMs] = useState('1000');
+  const [, refresh] = useState(0);
+  useEffect(() => () => runtime.stopCycle(), [runtime]);
   const history = useRef<string[]>([]);
   const pos = useRef(0);
   function input(value: string) {
@@ -127,53 +152,113 @@ function ManualTx() {
           history.current = [...history.current.filter((s) => s !== manual), manual].slice(-50);
         }
         pos.current = history.current.length;
-        input('');
+        if (!runtime.cycling) input('');
       }}
     >
-      <select
-        aria-label="发送模式"
-        value={mode}
-        onChange={(e) => configure({ mode: e.target.value as 'ASCII' | 'HEX', selection: { manual: true } })}
-      >
-        <option>ASCII</option>
-        <option>HEX</option>
-      </select>
-      <input
-        aria-label="手动发送"
-        className="font-mono"
-        placeholder={mode === 'ASCII' ? '输入命令，↑ ↓ 查看历史' : 'AA 55 01'}
-        value={manual}
-        onFocus={() => select({ manual: true })}
-        onChange={(e) => input(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-            e.preventDefault();
-            pos.current = Math.min(
-              history.current.length,
-              Math.max(0, pos.current + (e.key === 'ArrowUp' ? -1 : 1)),
-            );
-            input(history.current[pos.current] ?? '');
+      <div className="row tx-options">
+        <select
+          aria-label="发送模式"
+          value={mode}
+          onChange={(e) =>
+            configure({ mode: e.target.value as 'ASCII' | 'HEX', selection: { manual: true } })
           }
-        }}
-      />
-      <select aria-label="行尾" value={eol} onChange={(e) => configure({ eol: e.target.value as Eol })}>
-        {Object.keys(EOL).map((k) => (
-          <option key={k}>{k}</option>
-        ))}
-      </select>
-      <button
-        className="primary"
-        disabled={
-          runtime.readOnly || !manual || runtime.state !== 'connected' || ('manual' in selection && !preview)
-        }
-      >
-        <SendHorizontal />
-        发送
-      </button>
+        >
+          <option>ASCII</option>
+          <option>HEX</option>
+        </select>
+        <select
+          aria-label="行尾"
+          value={eol}
+          onChange={(e) => configure({ eol: e.target.value as Eol, selection: { manual: true } })}
+        >
+          {Object.keys(EOL).map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+        <label className="row">
+          附加校验
+          <select
+            aria-label="附加校验"
+            value={checksum}
+            onChange={(e) =>
+              configure({ checksum: e.target.value as ManualChecksum, selection: { manual: true } })
+            }
+          >
+            <option value="none">无校验</option>
+            <option value="modbus">Modbus CRC16 (LE)</option>
+            <option value="ccitt">CRC16-CCITT (BE)</option>
+            <option value="crc8">CRC8</option>
+            <option value="xor">XOR 异或校验</option>
+            <option value="sum8">SUM8 累加和</option>
+          </select>
+        </label>
+        <span className="spacer" />
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={runtime.cycling}
+            disabled={!runtime.cycling && (runtime.readOnly || runtime.state !== 'connected' || !manual)}
+            onChange={(e) => {
+              if (e.target.checked) {
+                select({ manual: true });
+                cycleManual(+interval);
+              } else runtime.stopCycle();
+              refresh((n) => n + 1);
+            }}
+          />
+          定时发送
+        </label>
+        <input
+          aria-label="定时发送间隔"
+          className="short"
+          type="number"
+          min="10"
+          max="60000"
+          value={interval}
+          disabled={runtime.cycling}
+          onChange={(e) => setIntervalMs(e.target.value)}
+          onBlur={() => setIntervalMs(String(Math.max(10, Math.min(60000, Math.round(+interval)))))}
+        />
+        ms
+      </div>
+      <div className="row">
+        <input
+          aria-label="手动发送"
+          className="font-mono"
+          placeholder={mode === 'ASCII' ? '输入命令，↑ ↓ 查看历史' : 'AA 55 01'}
+          value={manual}
+          onFocus={() => select({ manual: true })}
+          onChange={(e) => input(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              pos.current = Math.min(
+                history.current.length,
+                Math.max(0, pos.current + (e.key === 'ArrowUp' ? -1 : 1)),
+              );
+              input(history.current[pos.current] ?? '');
+            }
+          }}
+        />
+        <button
+          className="primary"
+          disabled={
+            runtime.readOnly ||
+            !manual ||
+            runtime.state !== 'connected' ||
+            ('manual' in selection && !preview)
+          }
+        >
+          <SendHorizontal />
+          发送
+        </button>
+      </div>
     </form>
   );
 }
-export function StreamConsole() {
+export function StreamConsole({ active = true }: { active?: boolean }) {
+  const [timestamp, setTimestamp] = useState(true);
+  const lastTextTab = useRef<Exclude<keyof typeof tabs, 'hex'>>('log');
   const runtime = useBench((s) => s.runtime);
   const [tab, setTab] = useState<keyof typeof tabs>('log');
   const [query, setQuery] = useState('');
@@ -182,10 +267,11 @@ export function StreamConsole() {
   const [anchor, setAnchor] = useState(0);
   const jump = useBench((s) => s.jump);
   useLayoutEffect(() => {
-    if (jump?.from !== 'scope') return;
+    if (!active || jump?.from !== 'scope') return;
     const all = runtime.logs.view();
     for (let i = all.length - 1; i >= 0; i--) {
       if (all.at(i)?.frameId !== jump.frameId) continue;
+      lastTextTab.current = 'all';
       setTab('all');
       setQuery('');
       setFollow(false);
@@ -194,8 +280,8 @@ export function StreamConsole() {
       return;
     }
     message('对应终端帧已移出缓冲区');
-  }, [jump, runtime]);
-  useRefresh(66);
+  }, [jump, runtime, active]);
+  useRefresh(active ? 66 : 0);
   const view = runtime.logs.view(tab === 'hex' ? 'all' : tab);
   const trimmedQuery = query.trim().toLowerCase();
   const filtered = useMemo(() => {
@@ -221,6 +307,7 @@ export function StreamConsole() {
         key={frame.frameId}
         frame={frame}
         selected={frame.frameId === jump?.frameId}
+        timestamp={timestamp}
         hex={tab === 'hex'}
       />,
     );
@@ -229,9 +316,9 @@ export function StreamConsole() {
     const el = viewport.current!;
     if (follow) el.scrollTop = el.scrollHeight;
     else el.scrollTop = Math.max(0, anchor - baseHead) * height;
-  }, [follow, view, baseHead, totalCount, anchor]);
+  }, [active, follow, view, baseHead, totalCount, anchor]);
   return (
-    <section className="console pane">
+    <section hidden={!active} className="console pane">
       <h2>
         <Terminal />
         终端
@@ -254,6 +341,7 @@ export function StreamConsole() {
               aria-pressed={tab === k}
               title={k === 'log' ? '仅业务日志 (折叠遥测)' : tabs[k]}
               onClick={() => {
+                if (k !== 'hex') lastTextTab.current = k;
                 setTab(k);
                 setFollow(true);
                 viewport.current!.scrollLeft = 0;
@@ -263,16 +351,57 @@ export function StreamConsole() {
             </button>
           ))}
         </div>
+      </h2>
+      <div className="row console-options">
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={follow}
+            onChange={() => {
+              setFollow(!follow);
+              setAnchor(baseHead + Math.floor(viewport.current!.scrollTop / height));
+            }}
+          />
+          自动滚屏 (跟随最新帧)
+        </label>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={tab === 'hex'}
+            onChange={(e) => {
+              setTab(e.target.checked ? 'hex' : lastTextTab.current);
+              setFollow(true);
+            }}
+          />
+          HEX 十六进制显示
+        </label>
+        <label className="row">
+          <input type="checkbox" checked={timestamp} onChange={() => setTimestamp(!timestamp)} />
+          显示时间戳
+        </label>
+        <span className="spacer" />
         <button
-          aria-label="跟随最新帧"
-          title="跟随最新帧"
-          aria-pressed={follow}
+          title="保存当前筛选的全部帧"
           onClick={() => {
-            setFollow(!follow);
-            setAnchor(baseHead + Math.floor(viewport.current!.scrollTop / height));
+            const lines = [];
+            for (let i = 0; i < totalCount; i++) {
+              const f = filtered ? filtered[i]! : view.at(i)!;
+              const cols = tab === 'hex' ? formatHexAsciiColumns(f.rawBytes) : null;
+              const text = cols
+                ? cols.hex + '  ' + cols.ascii
+                : parseAnsi(f.text)
+                    .map((s) => s.text)
+                    .join('')
+                    .trimEnd();
+              lines.push(
+                new Date(f.timestampUs / 1000).toISOString() + ' ' + f.direction.toUpperCase() + ' ' + text,
+              );
+            }
+            download('serialforge-log.txt', lines.join('\r\n'));
           }}
         >
-          <ArrowDownToLine />
+          <Download />
+          保存日志 (.txt)
         </button>
         <button
           aria-label="清空终端"
@@ -284,8 +413,9 @@ export function StreamConsole() {
           }}
         >
           <Trash2 />
+          清空终端
         </button>
-      </h2>
+      </div>
       <div
         className="grow min-h-0 overflow-auto"
         ref={viewport}
@@ -305,6 +435,7 @@ export function StreamConsole() {
           </div>
         </div>
       </div>
+      <QuickCommands />
       <ManualTx />
     </section>
   );

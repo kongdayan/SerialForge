@@ -30,6 +30,7 @@ afterEach(async () => {
 });
 it('passes the displayed packet to the writer and keeps passwords out of the rendered preview and console', async () => {
   const spy = vi.spyOn(runtime.transport, 'write');
+  fireEvent.click(screen.getByRole('tab', { name: '设备参数与物模型' }));
   fireEvent.click(screen.getByText('NDJSON'));
   fireEvent.click(screen.getByText('网络'));
   const ssid = screen.getByLabelText('SSID');
@@ -59,10 +60,11 @@ it('sends HEX manually, restores history, virtualizes rows and handles pause and
   expect(Array.from(spy.mock.calls[0]![0])).toEqual([65, 84, 13, 10]);
   fireEvent.keyDown(input, { key: 'ArrowUp' });
   expect(input.value).toBe('41 54');
+  fireEvent.click(screen.getByRole('tab', { name: '波形示波与频谱' }));
   fireEvent.keyDown(document.body, { code: 'Space' });
   expect(screen.getByText('继续')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('切换主题'));
-  expect(document.documentElement.dataset.theme).toBe('light');
+  expect(document.documentElement.dataset.theme).toBe('dark');
   for (let i = 0; i < 20100; i++)
     runtime.logs.push({
       frameId: 50000 + i,
@@ -72,6 +74,7 @@ it('sends HEX manually, restores history, virtualizes rows and handles pause and
       rawBytes: new Uint8Array(),
       text: 'line ' + i,
     });
+  fireEvent.click(screen.getByRole('tab', { name: '串口收发助手' }));
   fireEvent.click(screen.getByText('仅遥测'));
   expect(runtime.logs.view().length).toBe(20000);
   expect(document.querySelectorAll('.log-line').length).toBeLessThan(20);

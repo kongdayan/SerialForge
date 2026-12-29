@@ -1,3 +1,4 @@
+import { CustomExtractorEngine, defaultRules } from '../extractor/CustomExtractorEngine';
 import { ImprovClient } from '../../features/esp/ImprovClient';
 import { encodeImprov } from '../../features/esp/ImprovCodec';
 import type { RecordType } from '../recording/SegmentedCapture';
@@ -33,6 +34,45 @@ const rates = () => ({ rxBytesPerSec: 0, txBytesPerSec: 0, framesPerSec: 0, samp
 export class SessionRuntime {
   state: TransportLifecycleState = 'disconnected';
   sessionEpoch = 0;
+  readonly extractor = new CustomExtractorEngine(defaultRules);
+  rxBytes = 0;
+  txBytes = 0;
+  resetByteCounts() {
+    this.rxBytes = this.txBytes = 0;
+  }
+  private cycle?: AbortController;
+  get cycling() {
+    return !!this.cycle;
+  }
+  stopCycle() {
+    this.cycle?.abort();
+    this.cycle = undefined;
+  }
+  startCycle(ms: number, compile: () => CompiledTxPacket) {
+    this.stopCycle();
+    if (!Number.isInteger(ms) || ms < 10 || ms > 60000) throw Error('定时发送间隔应为 10–60000 ms');
+    if (this.state !== 'connected' || this.readOnly || this.flashing) throw Error('当前端口不可发送');
+    compile();
+    const controller = new AbortController();
+    this.cycle = controller;
+    const { signal } = controller;
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy || signal.aborted) return;
+      busy = true;
+      try {
+        await this.send(compile(), Priority.Terminal, signal);
+      } catch (error) {
+        if (!signal.aborted) {
+          this.stopCycle();
+          this.error(error);
+        }
+      } finally {
+        busy = false;
+      }
+    }, ms);
+    signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+  }
   readonly improv = new ImprovClient(async (rpc) => {
     if (!this.profile.enabledDemuxers.includes('improv-serial')) throw Error('请先启用 Improv Serial');
     const bytes = Uint8Array.of(...encodeImprov(3, rpc), 10);
@@ -106,7 +146,7 @@ export class SessionRuntime {
     return this.pollTimer != null;
   }
   freeze(paused: boolean) {
-    this.snapshotBytes = paused ? this.ring.byteLength : 0;
+    this.snapshotBytes = paused ? this.ring.byteLength + this.extractor.traceBytes : 0;
     return paused ? this.ring.snapshot() : null;
   }
   release() {
@@ -153,6 +193,7 @@ export class SessionRuntime {
       memoryBudgetLimitBytes: this.budget.limitBytes,
       memoryBudgetUsedBytes:
         (this.pool?.byteLength ?? 0) +
+        this.extractor.traceBytes +
         this.snapshotBytes +
         this.logs.byteLength +
         this.recorder.usedBytes +
@@ -234,12 +275,20 @@ export class SessionRuntime {
     const summary = this.demux.record(
       'rx',
       'JustFloat × ' + n + ' · ' + values.subarray(-stride).join(', '),
-      bytes,
+      bytes.slice(),
       time,
       'telemetry',
     );
     this.logs.push(summary);
     this.ring.pushBatch(time, values, stride, 20, summary.frameId);
+    // JustFloat has explicit framing. Only materialize individual byte views
+    // when a binary rule is active, preserving the batched high-rate path.
+    if (Array.from(this.extractor.points.values()).some((p) => p.rule.mode === 'binary-offset')) {
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < stride; j++) view.setFloat32(4 * j, values[i * stride + j]!, true);
+        this.extractor.processBytes(bytes, this.ring.time(this.ring.total - n + i), summary.frameId);
+      }
+    }
     this.counts.samplesPerSec += n;
     this.counts.framesPerSec += n;
     const latest = this.ring.total - 1;
@@ -312,6 +361,7 @@ export class SessionRuntime {
       );
     }
     this.ring.total = 0;
+    this.extractor.reset();
     this.lastSeq = this.deviceOrigin = this.lastDeviceTime = undefined;
     this.counts = rates();
     this.latencies = [];
@@ -330,9 +380,11 @@ export class SessionRuntime {
       this.transport.onChunk((c) => {
         if (epoch !== this.sessionEpoch || c.sessionEpoch !== epoch) return;
         this.counts.rxBytesPerSec += c.bytes.length;
+        this.rxBytes += c.bytes.length;
         if (this.pipeline || this.recorder.capture?.mode === 'raw')
           this.recorder.record({ direction: 'rx', timestampUs: c.hostRxTimeUs, bytes: c.bytes });
         if (this.pipeline) return this.pipeline.push(c.bytes, c.hostRxTimeUs);
+        this.extractor.processBytes(c.bytes, c.hostRxTimeUs);
         this.demux.pendingId = this.pending?.packet.id;
         for (const frame of this.demux.push(c.bytes, c.hostRxTimeUs)) this.accept(frame);
         clearTimeout(this.crTimer);
@@ -384,6 +436,7 @@ export class SessionRuntime {
   }
   private stop() {
     this.sessionEpoch++;
+    this.stopCycle();
     this.improv.reset();
     this.pipeline?.close();
     this.pipeline = undefined;
@@ -445,6 +498,8 @@ export class SessionRuntime {
     this.log(frame);
     this.counts.framesPerSec++;
     if (frame.parseError) this.counters.parseErrors++;
+    if (frame.direction === 'rx' && !frame.samples)
+      this.extractor.processLine(frame.text, frame.timestampUs, frame.frameId);
     if (frame.samples) {
       if (frame.seq != null) {
         if (this.lastSeq != null && frame.seq > this.lastSeq + 1)
@@ -462,7 +517,9 @@ export class SessionRuntime {
         sampleTime = this.deviceOrigin + device;
       }
       this.lastDeviceTime = device;
-      this.ring.push(Math.max(prev, sampleTime), frame.samples, frame.frameId);
+      sampleTime = Math.max(prev, sampleTime);
+      this.extractor.processLine(frame.text, sampleTime, frame.frameId);
+      this.ring.push(sampleTime, frame.samples, frame.frameId);
       this.counts.samplesPerSec++;
       for (const c of this.profile.channels) {
         const n = frame.samples[c.id];
@@ -503,6 +560,7 @@ export class SessionRuntime {
   }
   clearTelemetry() {
     this.ring.clear();
+    for (const p of this.extractor.points.values()) p.trace?.clear();
   }
   clearLogs() {
     this.logs.clear();
@@ -573,6 +631,7 @@ export class SessionRuntime {
       });
       try {
         await this.transport.write(bytes, signal);
+        this.txBytes += bytes.length;
         signal.throwIfAborted();
         this.counts.txBytesPerSec += bytes.length;
       } catch (error) {

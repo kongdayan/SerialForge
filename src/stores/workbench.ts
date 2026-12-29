@@ -8,6 +8,7 @@ import { cleanProfile } from '../profiles/urlCodec';
 import { create } from 'zustand';
 import { useEffect, useReducer } from 'react';
 import { SessionRuntime } from '../core/session/SessionRuntime';
+import { loadExtractorRules } from '../core/extractor/CustomExtractorEngine';
 import { WebSerialTransport } from '../core/transport/serial/WebSerialTransport';
 import { SmartScaleSimulatorTransport } from '../core/transport/simulator/SmartScaleSimulatorTransport';
 import { serialDefaults, type SerialOpenOptions } from '../core/transport/types';
@@ -15,6 +16,7 @@ import {
   ProtocolTemplateEngine,
   defaults,
   compileManual,
+  type ManualChecksum,
   type CompiledTxPacket,
 } from '../core/protocol/template/ProtocolTemplateEngine';
 import { Priority } from '../core/transaction/TxScheduler';
@@ -33,11 +35,13 @@ function createSlot(initialProfile = profile) {
     ble: new WebBluetoothTransport(),
     websocket: new WebSocketBridgeTransport(),
   };
+  const initialRules = loadExtractorRules();
   const runtimes = Object.fromEntries(
-    Object.entries(transports).map(([name, transport]) => [
-      name,
-      new SessionRuntime(transport, initialProfile, 20, maxSessions),
-    ]),
+    Object.entries(transports).map(([name, transport]) => {
+      const rt = new SessionRuntime(transport, initialProfile, 20, maxSessions);
+      rt.extractor.replaceRules(initialRules);
+      return [name, rt];
+    }),
   ) as Record<keyof typeof transports, SessionRuntime>;
   return { transports, runtimes, seq: 0 };
 }
@@ -46,7 +50,8 @@ export const sessions = firstSlot.runtimes;
 export const { simulator, serial, replay } = firstSlot.transports;
 const engine = new ProtocolTemplateEngine();
 export type Source = keyof typeof sessions;
-export type Selection = { id: string; operation: Operation } | { manual: true };
+export type Selection =
+  { id: string; operation: Operation } | { manual: true } | { quick: 'ASCII' | 'HEX'; text: string };
 interface Workbench {
   jump?: { from: 'scope' | 'console'; frameId: number; time: number };
   index: number;
@@ -65,6 +70,7 @@ interface Workbench {
   templates: typeof defaults;
   eol: Eol;
   manual: string;
+  checksum: ManualChecksum;
   mode: 'ASCII' | 'HEX';
   selection: Selection;
   preview?: CompiledTxPacket;
@@ -90,10 +96,11 @@ function initialState(slot: ReturnType<typeof createSlot>, index: number): Workb
     templates: structuredClone(defaults),
     eol: profile.eol,
     manual: '',
+    checksum: 'none',
     mode: 'ASCII',
     selection: { id: 'weight.value', operation: 'get' },
     error: '',
-    theme: 'dark',
+    theme: 'light',
     live: false,
   };
 }
@@ -136,13 +143,21 @@ export async function run(action: () => Promise<unknown>) {
 export function useRefresh(ms = 100) {
   const [, refresh] = useReducer((n) => n + 1, 0);
   useEffect(() => {
+    if (!ms) return;
     const timer = setInterval(refresh, ms);
     return () => clearInterval(timer);
   }, [ms]);
 }
 function compile(selection: Selection, bench = read()) {
   const { mode, eol, manual, runtime, dialect, templates, profile, slot } = bench;
-  if ('manual' in selection) return compileManual(manual, mode, eol, profile.encoding);
+  if ('quick' in selection)
+    return compileManual(
+      selection.text,
+      selection.quick,
+      selection.quick === 'HEX' ? 'NONE' : eol,
+      profile.encoding,
+    );
+  if ('manual' in selection) return compileManual(manual, mode, eol, profile.encoding, bench.checksum);
   const { id, operation } = selection;
   const item = profile.attributes.find((a) => a.id === id) ?? profile.actions.find((a) => a.id === id);
   if (!item) throw Error('未知指令');
@@ -157,7 +172,16 @@ function compile(selection: Selection, bench = read()) {
     seq: ++slot.seq,
   });
 }
+export function cycleManual(ms: number) {
+  const { runtime, index } = read();
+  try {
+    runtime.startCycle(ms, () => compile({ manual: true }, sessionAt(index)!));
+  } catch (e) {
+    message(e);
+  }
+}
 function sameSelection(a: Selection, b: Selection) {
+  if ('quick' in a) return 'quick' in b && a.quick === b.quick && a.text === b.text;
   return 'manual' in a ? 'manual' in b : 'id' in b && a.id === b.id && a.operation === b.operation;
 }
 export function select(selection: Selection = read().selection) {
@@ -234,6 +258,7 @@ function activate(source: Source, runtime: SessionRuntime) {
     eol: profile.eol,
     templates: { ...defaults, ...profile.templates },
     manual: '',
+    checksum: 'none',
     live: false,
     playground: false,
     binding: undefined,
@@ -247,9 +272,12 @@ export function importProfile(input: OpenThingProfile) {
     runtime,
     slot: { runtimes: sessions },
   } = read();
+  const currentRules = runtime.extractor.rules();
   const next = cleanProfile(input);
   runtime.release();
-  sessions[source] = new SessionRuntime(runtime.transport, next, 20, maxSessions);
+  const replacement = new SessionRuntime(runtime.transport, next, 20, maxSessions);
+  replacement.extractor.replaceRules(currentRules);
+  sessions[source] = replacement;
   activate(source, sessions[source]);
 }
 export function loadReplay(capture: Capture) {
@@ -281,6 +309,7 @@ export function changeSource(source: Source) {
     slot: { runtimes: sessions },
   } = read();
   void run(async () => {
+    const currentRules = runtime.extractor.rules();
     await runtime.disconnect();
     if (read().runtime !== runtime) return;
     runtime.release();
@@ -290,6 +319,7 @@ export function changeSource(source: Source) {
         sessions[source] = new SessionRuntime(next.transport, profile, 20, maxSessions);
       else next.configure(profile);
     }
+    sessions[source].extractor.replaceRules(currentRules);
     activate(source, sessions[source]);
   });
 }

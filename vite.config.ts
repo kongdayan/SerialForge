@@ -9,6 +9,9 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    rollupOptions: {
+      output: { manualChunks: { react: ['react', 'react-dom/client'] } },
+    },
     target: 'es2022',
     sourcemap: false,
   },

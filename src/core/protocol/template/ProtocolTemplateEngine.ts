@@ -1,3 +1,4 @@
+import { crc16Modbus, crc16CcittFalse, crc8, xorChecksum, sum8 } from '../checksum/crc';
 import { compileBinary } from './binary';
 import { type Encoding, encodeText, TextCodec } from '../encoding/textCodec';
 import type {
@@ -8,7 +9,7 @@ import type {
   Operation,
   Value,
 } from '../../../profiles/schema/openThingSchema';
-import { appendEol, appendEolBytes, type Eol } from '../eol';
+import { appendEol, appendEolBytes, EOL, type Eol } from '../eol';
 import { formatHexBytes, parseHexBytes } from '../hex';
 
 export const defaults: Record<Dialect, DialectConfig['templates']> = {
@@ -94,13 +95,38 @@ function packet(
   });
 }
 
-export function compileManual(text: string, mode: 'ASCII' | 'HEX', eol: Eol, encoding: Encoding = 'utf-8') {
+export const checksums = { modbus: crc16Modbus, ccitt: crc16CcittFalse, crc8, xor: xorChecksum, sum8 };
+export type ManualChecksum = 'none' | keyof typeof checksums;
+export function compileManual(
+  text: string,
+  mode: 'ASCII' | 'HEX',
+  eol: Eol,
+  encoding: Encoding = 'utf-8',
+  checksum: ManualChecksum = 'none',
+) {
   if (!text.length) throw Error('请输入命令');
   if (text.length > 196608) throw Error('单次发送不能超过 64 KiB');
-  const bytes =
-    mode === 'HEX' ? appendEolBytes(parseHexBytes(text), eol) : encodeText(appendEol(text, eol), encoding);
+  let bytes: Uint8Array;
+  if (checksum === 'none') {
+    bytes =
+      mode === 'HEX' ? appendEolBytes(parseHexBytes(text), eol) : encodeText(appendEol(text, eol), encoding);
+  } else {
+    const body =
+      mode === 'HEX'
+        ? parseHexBytes(text)
+        : encodeText(eol === 'NONE' ? text : text.replace(/[\r\n\0]+$/, ''), encoding);
+    const check = checksums[checksum](body);
+    const suffix = encodeText(EOL[eol]);
+    // A checksum ending in CR/LF is still data, never deduplicate it as a terminator.
+    bytes = new Uint8Array(body.length + check.length + suffix.length);
+    bytes.set(body);
+    bytes.set(check, body.length);
+    bytes.set(suffix, body.length + check.length);
+  }
   if (bytes.length > 65536) throw Error('单次发送不能超过 64 KiB');
-  const preview = new TextCodec(mode === 'HEX' ? 'utf-8' : encoding).decode(bytes, false);
+  const preview = new TextCodec(
+    mode === 'HEX' || (checksum !== 'none' && encoding === 'ascii') ? 'utf-8' : encoding,
+  ).decode(bytes, false);
   return packet(bytes, preview, redact(preview));
 }
 

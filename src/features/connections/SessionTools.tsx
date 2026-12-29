@@ -30,7 +30,7 @@ export function PollControls() {
           checked={runtime.polling}
           onChange={(e) => autoPoll(interval, e.target.checked)}
         />
-        自动轮询 (Auto-Poll)
+        自动轮询
       </label>
       <label className="row justify-between">
         轮询间隔 (ms)

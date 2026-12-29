@@ -3,7 +3,7 @@ import {
   BindAttributeModal,
 } from '../features/protocol-playground/ProtocolPlaygroundModal';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Activity, Boxes, Cable, Terminal, X } from 'lucide-react';
+import { Activity, Boxes, Cable, Terminal, X, Table2, Wrench, Rows2 } from 'lucide-react';
 import { TopInstrumentBar } from '../features/connections/TopInstrumentBar';
 import { LeftRail } from '../features/connections/LeftRail';
 import { ThingModelPanel, PreviewBar } from '../features/thing-model/ThingModelPanel';
@@ -11,11 +11,15 @@ import { OscilloscopeCanvas } from '../renderers/scope/OscilloscopeCanvas';
 import { StreamConsole } from '../renderers/terminal/StreamConsole';
 import { update, useBench } from '../stores/workbench';
 
+import { Toolbox } from '../features/Toolbox';
+import { LiveDataExtractorPanel } from '../features/extractor/LiveDataExtractorPanel';
+
 const views = [
-  ['rail', '连接', Cable],
-  ['scope', '示波器', Activity],
-  ['console', '终端', Terminal],
-  ['model', '物模型', Boxes],
+  ['console', '串口收发助手', Terminal],
+  ['extractor', '实时数据解析', Table2],
+  ['model', '设备参数与物模型', Boxes],
+  ['scope', '波形示波与频谱', Activity],
+  ['tools', '烧录·配网·质检工具', Wrench],
 ] as const;
 export function App() {
   const lab = useBench((s) => s.playground);
@@ -23,10 +27,15 @@ export function App() {
   const theme = useBench((s) => s.theme);
   const source = useBench((s) => s.index + s.source);
   const error = useBench((s) => s.error);
-  const [view, setView] = useState('scope');
+  const [view, setView] = useState<(typeof views)[number][0]>('console');
+  const [rail, setRail] = useState(false);
+  const [split, setSplit] = useState(false);
+  const splittable = view === 'scope' || view === 'extractor';
+  const divided = splittable && split;
+  const consoleVisible = view === 'console' || divided;
   const jump = useBench((s) => s.jump);
   useEffect(() => {
-    if (jump) setView(jump.from === 'scope' ? 'console' : 'scope');
+    if (jump && !(view === 'scope' && divided)) setView(jump.from === 'scope' ? 'console' : 'scope');
   }, [jump]);
   const bench = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -42,7 +51,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  function divider(side: 'left' | 'right' | 'height') {
+  function divider(side: 'left' | 'height') {
     return (
       <div
         className={'divider sf-resizer-' + (side === 'height' ? 'y' : 'x')}
@@ -58,43 +67,84 @@ export function App() {
         }}
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const rect = bench.current!.getBoundingClientRect();
-          const value =
-            side === 'left'
-              ? e.clientX - rect.left
-              : side === 'right'
-                ? rect.right - e.clientX
-                : e.clientY - rect.top;
+          const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+          const value = side === 'left' ? e.clientX - rect.left : e.clientY - rect.top;
           bench.current!.style.setProperty('--' + side, value + 'px');
         }}
       />
     );
   }
   return (
-    <main className="workbench" data-view={view}>
+    <main className="workbench" data-view={view} data-rail={rail}>
       <TopInstrumentBar />
       <div className="bench" ref={bench}>
         <LeftRail key={'rail-' + source} />
         {divider('left')}
-        <div className="middle">
-          <OscilloscopeCanvas key={'scope-' + source} />
-          {divider('height')}
-          <StreamConsole key={source} />
+        <div className="modules">
+          <div className="module-bar">
+            <button className="rail-toggle" aria-expanded={rail} onClick={() => setRail(!rail)}>
+              <Cable />
+              {rail ? '收起' : '连接'}
+            </button>
+            <nav role="tablist" aria-label="工作模块">
+              {views.map(([key, title, Icon], i) => (
+                <button
+                  key={key}
+                  id={'tab-' + key}
+                  role="tab"
+                  aria-selected={key === view}
+                  tabIndex={key === view ? 0 : -1}
+                  aria-controls="module"
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                    const next =
+                      views[(i + (e.key === 'ArrowRight' ? 1 : -1) + views.length) % views.length]!;
+                    const button = document.getElementById('tab-' + next[0])!;
+                    button.focus();
+                    button.click();
+                  }}
+                  onClick={() => {
+                    update({ jump: undefined });
+                    setView(key);
+                    setRail(false);
+                  }}
+                >
+                  <Icon />
+                  {title}
+                </button>
+              ))}
+            </nav>
+            {splittable && (
+              <button
+                className="split-toggle"
+                aria-pressed={split}
+                title="与串口终端上下分屏"
+                onClick={() => setSplit(!split)}
+              >
+                <Rows2 />
+                {split ? '取消分屏' : '与终端分屏'}
+              </button>
+            )}
+          </div>
+          <div
+            id="module"
+            role="tabpanel"
+            aria-labelledby={'tab-' + view}
+            className={divided ? 'middle split' : 'middle'}
+            key={source}
+          >
+            {view === 'scope' && <OscilloscopeCanvas />}
+            {view === 'extractor' && <LiveDataExtractorPanel />}
+            {view === 'model' && <ThingModelPanel />}
+            {view === 'tools' && <Toolbox />}
+            {divided && divider('height')}
+            <StreamConsole active={consoleVisible} />
+          </div>
         </div>
-        {divider('right')}
-        <ThingModelPanel key={source} />
       </div>
       <PreviewBar />
       {lab && <ProtocolPlaygroundModal />}
       {binding && <BindAttributeModal />}
-      <nav>
-        {views.map(([key, title, Icon]) => (
-          <button key={key} aria-pressed={key === view} onClick={() => setView(key)}>
-            <Icon />
-            {title}
-          </button>
-        ))}
-      </nav>
       {error && (
         <div role="alert" className="alert">
           {error}

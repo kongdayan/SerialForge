@@ -171,7 +171,7 @@ export function ThingModelPanel() {
         物模型
         <span className="spacer" />
         <button className="accent" onClick={() => update({ playground: true })}>
-          协议实验室
+          协议测试与代码生成
         </button>
         <button aria-expanded={open} onClick={() => setOpen(!open)}>
           <Code2 />
@@ -277,9 +277,14 @@ export function ThingModelPanel() {
   );
 }
 export function PreviewBar() {
-  const { preview, invalid, eol, dialect, profile } = useBench();
+  const { preview, invalid, eol, dialect, profile, selection, mode } = useBench();
   const masked = preview?.previewText !== preview?.redactedPreviewText;
-  const activeDialect = (preview?.dialect ?? dialect).toUpperCase();
+  const activeDialect =
+    'quick' in selection
+      ? selection.quick
+      : 'manual' in selection
+        ? mode
+        : (preview?.dialect ?? dialect).toUpperCase();
   return (
     <footer className="preview bg-panel">
       <strong className="row text-amber">
@@ -300,7 +305,9 @@ export function PreviewBar() {
       ) : (
         <span className="text-amber grow">{invalid}</span>
       )}
-      <span className="font-mono text-muted">{preview?.dialect === 'hex' ? 'NONE' : eol}</span>
+      <span className="font-mono text-muted">
+        {preview?.dialect === 'hex' || ('quick' in selection && selection.quick === 'HEX') ? 'NONE' : eol}
+      </span>
     </footer>
   );
 }

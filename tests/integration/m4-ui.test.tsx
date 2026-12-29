@@ -87,6 +87,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 it('renders under StrictMode, falls back on context loss, restores, and suspends hidden frames', async () => {
+  fireEvent.click(screen.getByRole('tab', { name: '波形示波与频谱' }));
   await advance(120);
   expect(gl.drawArrays).toHaveBeenCalled();
   const gpu = document.querySelector('canvas[aria-hidden]')!;
@@ -105,6 +106,7 @@ it('renders under StrictMode, falls back on context loss, restores, and suspends
   expect(gl.drawArrays).toHaveBeenCalled();
 });
 it('jumps from canvas to an initially filtered telemetry frame, then freezes the corresponding sample', async () => {
+  fireEvent.click(screen.getByRole('tab', { name: '波形示波与频谱' }));
   await advance(1100);
   const canvas = screen.getByLabelText('四通道实时波形');
   const click = new MouseEvent('click', { bubbles: true, clientX: 727 });
@@ -135,6 +137,7 @@ it('gates isolation on all active and parked sessions, including recording and f
   r.flashing = false;
 });
 it('selects a scanned AP and offers the returned URL only as an explicit link', async () => {
+  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
   fireEvent.click(screen.getByText('Improv Wi-Fi'));
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.click(dialog.getByText('扫描 Wi-Fi'));
@@ -150,6 +153,7 @@ it('selects a scanned AP and offers the returned URL only as an explicit link', 
   expect(document.body.textContent).not.toContain('local-test-42');
 });
 it('runs the calibration wizard closed loop and the six-step QC preset', async () => {
+  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
   fireEvent.click(screen.getByText('两点校准向导'));
   fireEvent.click(screen.getByText('空载去皮'));
   await advance(100);
@@ -171,7 +175,8 @@ it('runs the calibration wizard closed loop and the six-step QC preset', async (
 it('registers isolation only on an explicit idle click without reloading', async () => {
   const register = vi.fn(async () => ({}));
   vi.stubGlobal('navigator', { userAgent: 'Chrome', serviceWorker: { register } });
-  fireEvent.click(screen.getByLabelText('能力诊断'));
+  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
+  fireEvent.click(screen.getByRole('button', { name: '能力诊断' }));
   const enable = screen.getByText('启用跨源隔离 (SAB 极速模式)') as HTMLButtonElement;
   expect(enable.disabled).toBe(true);
   fireEvent.click(enable);
@@ -185,6 +190,7 @@ it('registers isolation only on an explicit idle click without reloading', async
   expect(screen.getByText(/手动刷新页面/)).toBeTruthy();
 });
 it('captures a Single edge, displays measurements and re-arms while RX keeps running', async () => {
+  fireEvent.click(screen.getByRole('tab', { name: '波形示波与频谱' }));
   const sim = useBench.getState().slot.transports.simulator;
   sim.injectTestLoad(-sim.loadGrams);
   await advance(2700);
@@ -193,7 +199,7 @@ it('captures a Single edge, displays measurements and re-arms while RX keeps run
   fireEvent.change(screen.getByLabelText('触发电平'), { target: { value: '200' } });
   sim.injectTestLoad(500);
   await advance(800);
-  expect(screen.getByText('已触发 · Triggered')).toBeTruthy();
+  expect(screen.getByText('已触发')).toBeTruthy();
   expect(screen.getByText('继续')).toBeTruthy();
   const total = r.ring.total;
   fireEvent.click(screen.getByText('双游标测量'));
@@ -202,6 +208,6 @@ it('captures a Single edge, displays measurements and re-arms while RX keeps run
   expect(r.ring.total).toBeGreaterThan(total);
   expect(screen.getByText(/噪声标准差/)).toBeTruthy();
   expect(screen.getByText(/峰值 .* Hz/)).toBeTruthy();
-  fireEvent.click(screen.getByText('Re-arm'));
-  expect(screen.getByText('等待触发 · Armed')).toBeTruthy();
+  fireEvent.click(screen.getByText('重新布防'));
+  expect(screen.getByText('等待触发')).toBeTruthy();
 });

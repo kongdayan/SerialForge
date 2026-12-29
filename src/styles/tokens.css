@@ -3,42 +3,41 @@
 @tailwind utilities;
 
 @layer base {
+  /* Default: Classic Industrial Upper-Computer Steel-Grey (Siemens TIA / Keysight BenchVue / Qt Industrial) */
   :root,
-  [data-theme='dark'] {
-    color-scheme: dark;
-    /* Obsidian Bench Chassis */
-    --sf-chassis: 11 13 16;      /* #0B0D10 */
-    --sf-well: 17 21 27;         /* #11151B */
-    --sf-panel: 22 27 35;        /* #161B23 */
-    --sf-elevated: 29 36 46;     /* #1D242E */
-    --sf-bezel: 38 47 60;        /* #262F3C */
-    /* Silkscreen Ink Hierarchy */
-    --sf-ink: 230 237 243;       /* #E6EDF3 */
-    --sf-muted: 139 149 165;     /* #8B95A5 */
-    --sf-subtle: 92 103 120;     /* #5C6778 */
-    /* Precision Signal Traces */
-    --sf-cyan: 34 211 238;       /* #22D3EE — Primary RX / Active Trace */
-    --sf-amber: 245 158 11;      /* #F59E0B — TX Pulse / Draft / Trigger */
-    --sf-emerald: 16 185 129;    /* #10B981 — Synced / Link Locked */
-    --sf-vermilion: 239 68 68;   /* #EF4444 — CRC Fault / Timeout / Alert */
-  }
-
   [data-theme='light'] {
     color-scheme: light;
-    /* Daylight Factory Lab Matte Chassis */
-    --sf-chassis: 242 245 249;   /* #F2F5F9 */
-    --sf-well: 255 255 255;      /* #FFFFFF */
-    --sf-panel: 247 249 252;     /* #F7F9FC */
-    --sf-elevated: 236 241 247;  /* #ECF1F7 */
-    --sf-bezel: 207 216 227;     /* #CFD8E3 */
-    /* High-Contrast Daylight Ink */
-    --sf-ink: 15 23 42;          /* #0F172A */
-    --sf-muted: 82 96 117;       /* #526075 */
-    --sf-subtle: 125 138 158;    /* #7D8A9E */
-    /* Daylight Calibrated Signals */
-    --sf-cyan: 2 132 199;        /* #0284C7 */
+    /* Industrial Steel Chassis & Crisp Paper Wells */
+    --sf-chassis: 229 233 240;   /* #E5E9F0 — Matte Anodized Steel Grey */
+    --sf-well: 255 255 255;      /* #FFFFFF — High-Contrast Data / Terminal Well */
+    --sf-panel: 243 245 248;     /* #F3F5F8 — Control Panel Surface */
+    --sf-elevated: 255 255 255;  /* #FFFFFF — Crisp Control Input / Button Surface */
+    --sf-bezel: 192 201 214;     /* #C0C9D6 — 1px Distinct Industrial Etched Border */
+    /* High-Legibility Engineering Ink */
+    --sf-ink: 17 24 39;          /* #111827 — Deep Engineering Charcoal */
+    --sf-muted: 75 85 99;        /* #4B5563 — Clear Label Grey */
+    --sf-subtle: 132 144 160;    /* #8490A0 — Graticule & Secondary Rule */
+    /* Authoritative Industrial Signal Indicators (Zero Cyberpunk Neon) */
+    --sf-cyan: 15 86 179;        /* #0F56B3 — Classic Industrial Control Blue */
+    --sf-amber: 180 83 9;        /* #B45309 — Industrial Caution / TX / Unsaved */
+    --sf-emerald: 21 128 61;     /* #15803D — PLC Run / Link Locked Green */
+    --sf-vermilion: 185 28 28;   /* #B91C1C — Alarm / Limit Exceeded / Fault Red */
+  }
+
+  /* Secondary: Calm Industrial Dark Mode (Keysight / MobaXterm Dark Slate — Zero Eye Strain) */
+  [data-theme='dark'] {
+    color-scheme: dark;
+    --sf-chassis: 20 24 30;      /* #14181E */
+    --sf-well: 15 18 23;         /* #0F1217 */
+    --sf-panel: 27 32 40;        /* #1B2028 */
+    --sf-elevated: 35 42 52;     /* #232A34 */
+    --sf-bezel: 54 64 78;        /* #36404E */
+    --sf-ink: 229 235 242;       /* #E5EBF2 */
+    --sf-muted: 152 163 179;     /* #98A3B3 */
+    --sf-subtle: 100 112 128;    /* #647080 */
+    --sf-cyan: 59 130 246;       /* #3B82F6 — Calm Instrument Blue */
     --sf-amber: 217 119 6;       /* #D97706 */
-    --sf-emerald: 5 150 105;     /* #059669 */
+    --sf-emerald: 22 163 74;     /* #16A34A */
     --sf-vermilion: 220 38 38;   /* #DC2626 */
   }
 
@@ -57,53 +56,53 @@
   }
 }
 
-/* Precision tabular numerals — zero horizontal jitter under 60-120Hz updates */
+/* Precision tabular numerals — zero horizontal jitter under high-speed updates */
 .sf-num,
 .font-mono {
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings: 'tnum' 1, 'zero' 1;
 }
 
-/* Instrument hairline scrollbars */
+/* Clean industrial scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgb(var(--sf-chassis));
+  background: rgb(var(--sf-panel));
 }
 
 ::-webkit-scrollbar-thumb {
   background: rgb(var(--sf-bezel));
-  border-radius: 2px;
+  border-radius: 1px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgb(var(--sf-subtle));
 }
 
-/* Tactile split-pane resizer rail */
+/* Split-pane resizer rail */
 .sf-resizer-x {
-  width: 4px;
+  width: 5px;
   cursor: col-resize;
   background: transparent;
   transition: background-color 120ms ease;
 }
 .sf-resizer-x:hover,
 .sf-resizer-x[data-dragging='true'] {
-  background: rgb(var(--sf-cyan) / 0.55);
+  background: rgb(var(--sf-cyan) / 0.45);
 }
 
 .sf-resizer-y {
-  height: 4px;
+  height: 5px;
   cursor: row-resize;
   background: transparent;
   transition: background-color 120ms ease;
 }
 .sf-resizer-y:hover,
 .sf-resizer-y[data-dragging='true'] {
-  background: rgb(var(--sf-cyan) / 0.55);
+  background: rgb(var(--sf-cyan) / 0.45);
 }
 
 @media (prefers-reduced-motion: reduce) {

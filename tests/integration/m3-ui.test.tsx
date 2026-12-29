@@ -29,6 +29,7 @@ it('shows capability results, current fallback and Android guidance and copies n
   });
   useBench.getState().slot.transports.websocket.options.token = 'never-copy-this';
   render(<App />);
+  fireEvent.click(screen.getByRole('tab', { name: '烧录·配网·质检工具' }));
   fireEvent.click(screen.getByRole('button', { name: '能力诊断' }));
   const dialog = within(screen.getByRole('dialog', { name: '硬件与运行时能力诊断' }));
   for (const item of [

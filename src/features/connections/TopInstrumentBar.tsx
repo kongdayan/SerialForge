@@ -1,17 +1,7 @@
 import { ImprovWifiModal } from '../esp/ImprovWifiModal';
 import { useState } from 'react';
-import { CapabilityDiagnosticsModal } from './CapabilityDiagnosticsModal';
-import {
-  Wifi,
-  ScanLine,
-  Activity,
-  Download,
-  Sun,
-  Moon,
-  ArrowDownLeft,
-  ArrowUpRight,
-  FlaskConical,
-} from 'lucide-react';
+
+import { Wifi, Activity, Download, Sun, Moon, ArrowDownLeft, ArrowUpRight, FlaskConical } from 'lucide-react';
 import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
 
 export const stateLabels = {
@@ -26,7 +16,7 @@ function rate(value: number) {
 }
 export function TopInstrumentBar() {
   const [wifi, setWifi] = useState(false);
-  const [diagnostics, setDiagnostics] = useState(false);
+
   const { runtime, theme, index, count } = useBench();
   useRefresh(200);
   const m = runtime.metrics;
@@ -39,8 +29,9 @@ export function TopInstrumentBar() {
         </div>
       )}
       <div className="brand">
-        <Activity size={24} strokeWidth={2.5} className="text-cyan" />
+        <Activity size={22} strokeWidth={2.5} className="text-cyan" />
         SerialForge
+        <span className="brand-sub">工业串口上位机</span>
       </div>
       {count > 1 && (
         <div className="segment" role="group" aria-label="多会话切换">
@@ -75,8 +66,13 @@ export function TopInstrumentBar() {
         {stateLabels[runtime.state]}
       </div>
       <span className="pill font-mono sf-num" data-testid="active-transport-badge">
-        S{index + 1} · {runtime.transport.label} · Epoch #{runtime.sessionEpoch}
+        S{index + 1} · {runtime.transport.label} · 会话代次 #{runtime.sessionEpoch}
       </span>
+      {runtime.cycling && (
+        <button className="text-amber" onClick={() => runtime.stopCycle()}>
+          停止定时发送
+        </button>
+      )}
       {bridge.state === 'running' && (
         <span className="pill synced font-mono" data-testid="active-bridge-badge">
           桥接运行中
@@ -117,19 +113,14 @@ export function TopInstrumentBar() {
         </button>
       )}
       {wifi && <ImprovWifiModal close={() => setWifi(false)} />}
-      <button aria-label="能力诊断" title="能力诊断" onClick={() => setDiagnostics(true)}>
-        <ScanLine />
-        <span>能力诊断</span>
-      </button>
-      {diagnostics && <CapabilityDiagnosticsModal close={() => setDiagnostics(false)} />}
       <button
         aria-label="打开协议实验室"
-        title="协议实验室 (⌘K / Ctrl+K)"
+        title="协议测试与代码生成 (⌘K / Ctrl+K)"
         className="accent"
         onClick={() => update({ playground: true })}
       >
         <FlaskConical />
-        <span>协议沙盒 · ⌘K</span>
+        <span>协议与代码生成</span>
       </button>
       <a
         className="offline"
@@ -148,6 +139,7 @@ export function TopInstrumentBar() {
       </a>
       <button
         aria-label="切换主题"
+        title={theme === 'light' ? '深色护眼模式' : '标准工业浅灰模式'}
         className="icon"
         onClick={() => update({ theme: theme === 'dark' ? 'light' : 'dark' })}
       >
