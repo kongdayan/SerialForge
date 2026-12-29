@@ -1,3 +1,4 @@
+import { ImprovDecoder, decodeRpc, encodeImprov, encodeRpc } from '../../../features/esp/ImprovCodec';
 import { crc16Modbus } from '../../protocol/checksum/crc';
 import { TextCodec } from '../../protocol/encoding/textCodec';
 import { smartScaleProfile as profile } from '../../../profiles/builtin/smartScaleProfile';
@@ -253,10 +254,56 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
       );
     }
   }
+  private provisioned = false;
+  private handleImprov(payload: Uint8Array) {
+    const send = (type: number, bytes: Uint8Array) => this.receive(encodeImprov(type, bytes));
+    const state = (n: number) => send(1, Uint8Array.of(n));
+    const error = (n: number) => send(2, Uint8Array.of(n));
+    const result = (cmd: number, ...fields: string[]) => send(4, encodeRpc(cmd, fields));
+    const decoder = new ImprovDecoder();
+    for (const b of payload)
+      decoder.push(
+        b,
+        () => {},
+        (packet) => {
+          if (packet?.type !== 3) return error(1);
+          try {
+            const { command, fields } = decodeRpc(packet.payload);
+            error(0);
+            switch (command) {
+              case 1:
+                if (!fields[0] || fields.length !== 2) return error(3);
+                state(3);
+                this.values['wifi.config'] = { ssid: fields[0] };
+                this.values['wifi.ip'] = ip;
+                this.provisioned = true;
+                state(4);
+                return result(1, 'http://' + ip + '/');
+              case 2:
+                state(this.provisioned ? 4 : 2);
+                if (this.provisioned) result(1, 'http://' + ip + '/');
+                return;
+              case 3:
+                return result(3, 'SerialForge', '2.0', 'ESP32-S3', 'Smart Scale');
+              case 4:
+                result(4, 'Lab-IoT', '-38', 'YES');
+                result(4, 'Factory-2G', '-55', 'YES');
+                result(4, 'Guest', '-74', 'NO');
+                return result(4);
+              default:
+                error(2);
+            }
+          } catch {
+            error(1);
+          }
+        },
+      );
+  }
   async write(payload: Uint8Array, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (this.state !== 'connected') throw Error('仿真器未连接');
     if (this.highSpeed) throw Error('JustFloat 压测仅接收');
+    if (new TextDecoder().decode(payload.subarray(0, 6)) === 'IMPROV') return this.handleImprov(payload);
     if (payload[0] === 0xaa && payload[1] === 0x55) {
       const body = payload.subarray(0, -2);
       const item = items.find((i) => i.reg === ((payload[3]! << 8) | payload[4]!));

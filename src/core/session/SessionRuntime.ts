@@ -1,3 +1,8 @@
+import { ImprovClient } from '../../features/esp/ImprovClient';
+import { encodeImprov } from '../../features/esp/ImprovCodec';
+import type { RecordType } from '../recording/SegmentedCapture';
+import { ProtocolTemplateEngine } from '../protocol/template/ProtocolTemplateEngine';
+import type { Operation } from '../../profiles/schema/openThingSchema';
 import { MemoryBudgetManager } from '../telemetry/MemoryBudgetManager';
 import { SessionRecorder } from '../recording/SessionRecorder';
 import { PipelineBridge } from '../../workers/PipelineBridge';
@@ -24,10 +29,54 @@ type Pending = {
   ack: boolean;
   finish: (result: 'ok' | 'error' | 'timeout' | 'cancel') => void;
 };
-const rates = () => ({ rxBytesPerSec: 0, txBytesPerSec: 0, framesPerSec: 0, samplesPerSec: 0 });
+const rates = () => ({ rxBytesPerSec: 0, txBytesPerSec: 0, framesPerSec: 0, samplesPerSec: 0, renderFps: 0 });
 export class SessionRuntime {
   state: TransportLifecycleState = 'disconnected';
   sessionEpoch = 0;
+  readonly improv = new ImprovClient(async (rpc) => {
+    if (!this.profile.enabledDemuxers.includes('improv-serial')) throw Error('请先启用 Improv Serial');
+    const bytes = Uint8Array.of(...encodeImprov(3, rpc), 10);
+    return this.send({
+      bytes,
+      byteLength: bytes.length,
+      previewText: '',
+      redactedPreviewText: '[Improv] RPC ' + rpc[0],
+      hexPreview: '',
+    });
+  });
+  private onImprov: BoundedStreamDemuxer['onImprov'] = (packet) => {
+    if (packet) this.improv.receive(packet);
+    else this.counters.crcErrors++;
+  };
+  scopeBackend: 'WebGL2' | 'Canvas2D' = 'Canvas2D';
+  get usingSharedMemory() {
+    return !!this.pipeline?.usingSharedMemory;
+  }
+  rendered() {
+    this.counts.renderFps++;
+  }
+  private latencies: number[] = [];
+  private commandSeq = 1000000000;
+  compile(id: string, operation: Operation, value?: Value) {
+    const { dialect, templates, eol, encoding } = this.profile;
+    return new ProtocolTemplateEngine().compile({
+      item: this.lookup(id),
+      operation,
+      value,
+      dialect,
+      templates: templates?.[dialect],
+      eol,
+      encoding,
+      seq: ++this.commandSeq,
+    });
+  }
+  async command(id: string, operation: Operation, value?: Value, signal?: AbortSignal) {
+    await this.send(this.compile(id, operation, value), undefined, signal);
+    return this.items[id]?.reportedValue;
+  }
+  flashing = false;
+  private pollingConfig?: { interval: number; compile: (id: string) => CompiledTxPacket };
+  private savedPoll?: typeof this.pollingConfig;
   lastError = '';
   readonly logs: FrameStore;
   readonly budget: MemoryBudgetManager;
@@ -69,9 +118,11 @@ export class SessionRuntime {
   setPolling(interval: number, compile?: (id: string) => CompiledTxPacket) {
     clearInterval(this.pollTimer);
     this.pollTimer = undefined;
+    this.pollingConfig = undefined;
     if (!compile || this.readOnly || this.state !== 'connected') return;
     const items = this.profile.attributes.filter((a) => a.access.includes('get'));
     if (!items.length) return;
+    this.pollingConfig = { interval, compile };
     let i = 0;
     this.pollTimer = setInterval(
       () => {
@@ -88,15 +139,24 @@ export class SessionRuntime {
     );
   }
   readonly items: Record<string, ItemState> = Object.create(null);
-  private counters = { ...rates(), parseErrors: 0, droppedSamples: 0, txQueueDepth: 0 };
+  private counters = {
+    ...rates(),
+    crcErrors: 0,
+    ackLatencyP95Ms: 0,
+    parseErrors: 0,
+    droppedSamples: 0,
+    txQueueDepth: 0,
+  };
   get metrics() {
     return Object.assign(this.counters, {
+      recordingBacklogBytes: this.recorder.backlogBytes,
       memoryBudgetLimitBytes: this.budget.limitBytes,
       memoryBudgetUsedBytes:
         (this.pool?.byteLength ?? 0) +
         this.snapshotBytes +
         this.logs.byteLength +
         this.recorder.usedBytes +
+        this.recorder.backlogBytes +
         (this.pipeline?.queuedBytes ?? 0),
     });
   }
@@ -109,6 +169,8 @@ export class SessionRuntime {
   private crTimer?: ReturnType<typeof setTimeout>;
   private closing?: Promise<void>;
   private lastSeq?: number;
+  private deviceOrigin?: number;
+  private lastDeviceTime?: number;
   constructor(
     readonly transport: ITransportAdapter,
     public profile: OpenThingProfile = smartScaleProfile,
@@ -117,8 +179,9 @@ export class SessionRuntime {
   ) {
     this.budget = new MemoryBudgetManager(profile.channels.length, undefined, budgetSlots);
     this.logs = new FrameStore(20000, this.budget.logBytes, true);
-    this.recorder = new SessionRecorder(this.budget.recordingBytes);
+    this.recorder = new SessionRecorder(this.budget.recordingBytes, () => this.sessionEpoch);
     this.demux = new BoundedStreamDemuxer(profile);
+    this.demux.onImprov = this.onImprov;
     for (const item of [...profile.attributes, ...profile.actions])
       this.items[item.id] = { txStatus: 'idle' };
   }
@@ -128,6 +191,7 @@ export class SessionRuntime {
       this.profile.encoding !== profile.encoding || this.profile.enabledDemuxers !== profile.enabledDemuxers;
     if (reset) {
       this.demux = new BoundedStreamDemuxer(profile);
+      this.demux.onImprov = this.onImprov;
       this.logs.clear();
     } else if (profile.attributes !== this.profile.attributes || profile.actions !== this.profile.actions)
       this.demux.setRules(profile);
@@ -138,17 +202,23 @@ export class SessionRuntime {
       this.transport.fireWater = profile.enabledDemuxers.includes('firewater');
     }
   }
-  private log(frame: Frame) {
+  timeline(type: RecordType, text: string) {
+    this.log(this.demux.record('event', text), type);
+  }
+  private log(frame: Frame, type: RecordType = frame.direction) {
     this.logs.push(frame);
     if (
       frame.direction === 'event' ||
       (frame.direction === 'rx' && this.recorder.capture?.mode === 'redacted')
     ) {
-      this.recorder.record({
-        timestampUs: frame.timestampUs,
-        direction: frame.direction,
-        bytes: frame.rawBytes,
-      });
+      this.recorder.record(
+        {
+          timestampUs: frame.timestampUs,
+          direction: frame.direction,
+          bytes: frame.rawBytes,
+        },
+        type,
+      );
     }
   }
   private acceptBatch({ values, errors }: FloatBatch, time: number) {
@@ -156,7 +226,20 @@ export class SessionRuntime {
     const n = values.length / stride;
     this.counters.parseErrors += errors;
     if (!n) return;
-    this.ring.pushBatch(time, values, stride);
+    // Keep a single representative frame per transfer in the terminal.
+    const bytes = new Uint8Array((stride + 1) * 4),
+      view = new DataView(bytes.buffer);
+    for (let i = 0; i < stride; i++) view.setFloat32(i * 4, values[values.length - stride + i]!, true);
+    view.setFloat32(stride * 4, Infinity, true);
+    const summary = this.demux.record(
+      'rx',
+      'JustFloat × ' + n + ' · ' + values.subarray(-stride).join(', '),
+      bytes,
+      time,
+      'telemetry',
+    );
+    this.logs.push(summary);
+    this.ring.pushBatch(time, values, stride, 20, summary.frameId);
     this.counts.samplesPerSec += n;
     this.counts.framesPerSec += n;
     const latest = this.ring.total - 1;
@@ -164,26 +247,51 @@ export class SessionRuntime {
       const v = this.ring.get(latest, i);
       if (c.attributeId && v !== undefined) this.report(c.attributeId, v);
     });
-    // Keep a single representative frame per transfer in the terminal.
-    const bytes = new Uint8Array((stride + 1) * 4),
-      view = new DataView(bytes.buffer);
-    for (let i = 0; i < stride; i++) view.setFloat32(i * 4, values[values.length - stride + i]!, true);
-    view.setFloat32(stride * 4, Infinity, true);
-    this.logs.push(
-      this.demux.record(
-        'rx',
-        'JustFloat × ' + n + ' · ' + values.subarray(-stride).join(', '),
-        bytes,
-        time,
-        'telemetry',
-      ),
-    );
   }
   private error(error: unknown) {
     this.lastError = error instanceof Error ? error.message : String(error);
     this.log(this.demux.record('event', this.lastError, undefined, undefined, 'error'));
   }
+  async quiesceForFlash() {
+    if (this.flashing || this.state !== 'connected') throw Error('端口未就绪');
+    this.flashing = true;
+    this.savedPoll = this.pollingConfig;
+    this.state = 'closing';
+    this.stop();
+    try {
+      if (this.transport.detachNativePort) return await this.transport.detachNativePort();
+      await this.transport.disconnect();
+      return null;
+    } catch (e) {
+      this.flashing = false;
+      this.state = 'fault';
+      throw e;
+    }
+  }
+  endFlashRecovery() {
+    if (!this.flashing || this.state !== 'fault') throw Error('设备仍在使用中');
+    this.savedPoll = undefined;
+    this.flashing = false;
+    this.recorder.stop();
+  }
+  async restoreMonitoring(options: TransportConnectOptions, port: SerialPort | null) {
+    if (!this.flashing) throw Error('没有烧录任务');
+    this.state = 'disconnected';
+    try {
+      await this.open(options, port);
+      this.flashing = false;
+      if (this.savedPoll) this.setPolling(this.savedPoll.interval, this.savedPoll.compile);
+      this.savedPoll = undefined;
+    } catch (e) {
+      this.state = 'fault';
+      throw e;
+    }
+  }
   async connect(options: TransportConnectOptions = {}) {
+    if (this.flashing) throw Error('烧录独占中');
+    return this.open(options, null);
+  }
+  private async open(options: TransportConnectOptions, port: SerialPort | null) {
     if (this.state !== 'disconnected') throw Error('请先断开当前会话');
     const epoch = ++this.sessionEpoch;
     this.state = 'connecting';
@@ -199,13 +307,20 @@ export class SessionRuntime {
         },
         (n) => {
           this.counters.droppedSamples += n;
+          if (this.recorder.active) this.timeline('drop', '采样丢弃 × ' + n);
         },
       );
     }
     this.ring.total = 0;
-    this.lastSeq = undefined;
+    this.lastSeq = this.deviceOrigin = this.lastDeviceTime = undefined;
     this.counts = rates();
-    Object.assign(this.counters, rates(), { parseErrors: 0, droppedSamples: 0 });
+    this.latencies = [];
+    Object.assign(this.counters, rates(), {
+      parseErrors: 0,
+      droppedSamples: 0,
+      crcErrors: 0,
+      ackLatencyP95Ms: 0,
+    });
     for (const item of Object.values(this.items)) {
       item.reportedValue = undefined;
       item.txStatus = 'idle';
@@ -238,10 +353,12 @@ export class SessionRuntime {
       }),
     ];
     try {
-      await this.transport.connect({ ...options, sessionEpoch: epoch });
+      if (port) await this.transport.reattachNativePort!(port, { ...options, sessionEpoch: epoch });
+      else await this.transport.connect({ ...options, sessionEpoch: epoch });
       if (epoch !== this.sessionEpoch) throw Error('连接中断');
       this.state = 'connected';
-      this.log(this.demux.record('event', this.transport.label + ' 已连接'));
+      this.timeline('connect', this.transport.label + ' 已连接');
+      if (options.baudRate && this.recorder.active) this.timeline('baud', options.baudRate + ' baud');
       let last = performance.now();
       this.metricsTimer = setInterval(() => {
         const now = performance.now();
@@ -267,6 +384,7 @@ export class SessionRuntime {
   }
   private stop() {
     this.sessionEpoch++;
+    this.improv.reset();
     this.pipeline?.close();
     this.pipeline = undefined;
     this.setPolling(0);
@@ -282,6 +400,7 @@ export class SessionRuntime {
     Object.assign(this.counters, rates(), { txQueueDepth: 0 });
   }
   disconnect() {
+    if (this.flashing) return Promise.reject(Error('烧录独占中'));
     if (this.closing) return this.closing;
     if (this.state === 'disconnected') return Promise.resolve();
     if (this.state === 'connecting') return Promise.reject(Error('正在连接'));
@@ -292,7 +411,7 @@ export class SessionRuntime {
       .then(
         () => {
           this.state = 'disconnected';
-          this.log(this.demux.record('event', '连接已断开'));
+          this.timeline('disconnect', '连接已断开');
           this.recorder.stop();
         },
         (error) => {
@@ -332,7 +451,18 @@ export class SessionRuntime {
           this.counters.droppedSamples += frame.seq - this.lastSeq - 1;
         this.lastSeq = frame.seq;
       }
-      this.ring.push(frame.timestampUs, frame.samples);
+      // Anchor the device clock to the host timeline, preserving uniform
+      // device sample intervals even when one USB transfer contains a burst.
+      const device = frame.deviceTimeUs;
+      const prev = this.ring.length ? this.ring.time(this.ring.total - 1) : 0;
+      let sampleTime = frame.timestampUs;
+      if (device != null) {
+        if (this.deviceOrigin == null || this.lastDeviceTime == null || device < this.lastDeviceTime)
+          this.deviceOrigin = Math.max(prev, sampleTime) - device;
+        sampleTime = this.deviceOrigin + device;
+      }
+      this.lastDeviceTime = device;
+      this.ring.push(Math.max(prev, sampleTime), frame.samples, frame.frameId);
       this.counts.samplesPerSec++;
       for (const c of this.profile.channels) {
         const n = frame.samples[c.id];
@@ -382,6 +512,7 @@ export class SessionRuntime {
     priority = packet.operation === 'get' ? Priority.Get : packet.id ? Priority.Explicit : Priority.Terminal,
     signal?: AbortSignal,
   ) {
+    if (this.flashing) return Promise.reject(Error('烧录独占中'));
     if (this.readOnly) return Promise.reject(Error('当前模式只读，禁止发送'));
     if (!this.scheduler || this.state !== 'connected') return Promise.reject(Error('请先连接设备'));
     const scheduler = this.scheduler;
@@ -419,6 +550,7 @@ export class SessionRuntime {
         item.txStatus = 'pending';
       }
       // Arm before write: loopback devices can respond synchronously.
+      const sentAt = performance.now();
       const response = policy
         ? new Promise<'ok' | 'error' | 'timeout' | 'cancel'>((resolve) => {
             const timer = setTimeout(() => finish('timeout'), policy.timeoutMs);
@@ -458,6 +590,11 @@ export class SessionRuntime {
       signal.throwIfAborted();
       item.pendingValue = undefined;
       if (result === 'ok') {
+        this.latencies.push(performance.now() - sentAt);
+        if (this.latencies.length > 128) this.latencies.shift();
+        this.counters.ackLatencyP95Ms = this.latencies.slice().sort((a, b) => a - b)[
+          Math.ceil(this.latencies.length * 0.95) - 1
+        ]!;
         item.txStatus = 'synced';
         return;
       }

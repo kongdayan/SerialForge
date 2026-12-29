@@ -5,11 +5,13 @@ export function Modal({
   close,
   children,
   compact = false,
+  drawer = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   compact?: boolean;
+  drawer?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -19,7 +21,15 @@ export function Modal({
     return () => el.close?.();
   }, []);
   return (
-    <dialog ref={ref} aria-label={title} onCancel={close} className={'lab ' + (compact ? 'compact' : '')}>
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      className={'lab ' + (compact ? 'compact' : '') + (drawer ? ' side-drawer' : '')}
+    >
       <h2>
         {title}
         <span className="spacer" />

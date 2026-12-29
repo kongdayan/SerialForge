@@ -1,7 +1,10 @@
+import { ScopeAnalysis, type WindowData } from './ScopeAnalysis';
+import { TriggerEngine, type TriggerMode, type Edge } from './TriggerEngine';
+import { WebGlScopeRenderer } from './WebGlScopeRenderer';
 import { ScopeTrace } from './ScopeTrace';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Layers, Rows3, Pause, Play, Trash2 } from 'lucide-react';
-import { useBench } from '../../stores/workbench';
+import { useBench, update, message } from '../../stores/workbench';
 import type { Channel } from '../../profiles/schema/openThingSchema';
 import type { RingBuffer } from '../../core/telemetry/RingBuffer';
 
@@ -29,6 +32,10 @@ function render(
   hover: Point | null,
   theme: ReturnType<typeof palette>,
   traces: ScopeTrace[],
+  view: WindowData,
+  gl?: WebGlScopeRenderer,
+  cursors?: number[],
+  marker?: number,
 ) {
   const left = w < 480 ? 94 : 122,
     right = w - 12,
@@ -36,15 +43,15 @@ function render(
   const width = right - left,
     laneCount = Math.max(1, activeIndices.length),
     lane = bottom / laneCount;
-  const end = ring.length ? ring.time(ring.total - 1) : 0;
-  const start = end - seconds * 1e6;
+  const { end, start, limit } = view;
+  gl?.begin(w, h);
   const first = ring.lowerBound(start);
   const xAt = (i: number) => left + (width * (ring.time(i) - start)) / (seconds * 1e6);
   const cursor = hover && hover.x >= left && hover.x <= right && ring.length ? hover : null;
-  let inspect = ring.total - 1;
+  let inspect = limit - 1;
   if (cursor) {
     const time = start + ((cursor.x - left) / width) * seconds * 1e6;
-    inspect = Math.min(ring.lowerBound(time), ring.total - 1);
+    inspect = Math.min(ring.lowerBound(time), limit - 1);
     if (inspect > first && time - ring.time(inspect - 1) < ring.time(inspect) - time) inspect--;
   }
   const label = (
@@ -95,7 +102,7 @@ function render(
     const channel = channels[c]!;
     const color = theme.colors[c]!,
       y = lane * slotIndex;
-    const segments = traces[c]!.build(ring, c, first, width);
+    const segments = traces[c]!.build(ring, c, first, width, limit, !!gl);
     const min = Math.min(...segments.map((s) => s.min)),
       max = Math.max(...segments.map((s) => s.max));
     const current = ring.get(inspect, c);
@@ -116,16 +123,17 @@ function render(
     const range = Math.max(max - min, 0.01);
     const mapY = (n: number) =>
       (overlay ? 0 : y) + (overlay ? bottom : lane) * (0.5 - (0.72 * (n - (max + min) / 2)) / range);
-    const path = new Path2D();
+    const path = gl ? undefined : new Path2D();
     const scaleY = (-0.72 * (overlay ? bottom : lane)) / range;
     for (const part of segments) {
       const x = left + ((part.origin - start) * width) / (seconds * 1e6);
-      path.addPath(part.path, new DOMMatrix([width / seconds, 0, 0, scaleY, x, mapY(0)]));
+      if (gl) gl.draw(part.data, part.runs, color, width / seconds, scaleY, x, mapY(0));
+      else path!.addPath(part.path!, new DOMMatrix([width / seconds, 0, 0, scaleY, x, mapY(0)]));
     }
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.55;
     ctx.lineJoin = 'round';
-    ctx.stroke(path);
+    if (path) ctx.stroke(path);
     if (!overlay && lane > 78) {
       label(max.toFixed(channel.precision), left + 5, y + 12, theme.muted, 10);
       label(min.toFixed(channel.precision), left + 5, y + lane - 4, theme.muted, 10);
@@ -156,6 +164,15 @@ function render(
       'center',
     );
   }
+  const marks = marker == null ? [] : [{ at: (marker - start) / (end - start), name: '◆' }];
+  cursors?.forEach((at, i) => marks.push({ at, name: i ? 'B' : 'A' }));
+  for (const { at, name } of marks) {
+    const x = left + width * at;
+    if (x < left || x > right) continue;
+    ctx.lineWidth = 1;
+    line(x, 0, x, bottom, theme.ink);
+    label(name, x + 3, 13, theme.ink);
+  }
   if (!ring.length) label('等待遥测数据', (left + right) / 2, bottom / 2, theme.muted, 13, 'center');
 }
 export function OscilloscopeCanvas() {
@@ -169,6 +186,62 @@ export function OscilloscopeCanvas() {
   const [paused, setPaused] = useState(false);
   const [visibleMask, setVisibleMask] = useState(() => channels.map(() => true));
   const frozen = useRef<RingBuffer | null>(null);
+  const gpu = useRef<HTMLCanvasElement>(null);
+  const windowRef = useRef<WindowData | null>(null);
+  const jump = useBench((s) => s.jump);
+  const [mode, setMode] = useState<TriggerMode>('Off');
+  const [edge, setEdge] = useState<Edge>('rising');
+  const [level, setLevel] = useState(0);
+  const [channel, setChannel] = useState(0);
+  const [dual, setDual] = useState(false);
+  const [fft, setFft] = useState(false);
+  const [cursors, setCursors] = useState([0.65, 0.9]);
+  const drag = useRef<number | null>(null);
+  const [marker, setMarker] = useState<number>();
+  const [armed, setArmed] = useState(true);
+  const trigger = useMemo(
+    () => new TriggerEngine(mode, channel, edge, level),
+    [mode, channel, edge, level, seconds, runtime],
+  );
+  function arm() {
+    trigger.arm(runtime.ring.total);
+    frozen.current = runtime.freeze(false);
+    setArmed(true);
+    setMarker(undefined);
+    setPaused(false);
+  }
+  useEffect(() => {
+    arm();
+  }, [trigger]);
+  useEffect(() => {
+    if (jump?.from !== 'console') return;
+    const i = runtime.ring.findFrame(jump.frameId);
+    if (i < 0) return message('对应采样已移出缓冲区');
+    frozen.current = runtime.freeze(true);
+    setMarker(runtime.ring.time(i));
+    setPaused(true);
+  }, [jump, runtime]);
+  function pause() {
+    if (paused) arm();
+    else setPaused(true);
+  }
+  function move(x: number) {
+    const el = canvas.current!,
+      w = el.clientWidth,
+      left = w < 480 ? 94 : 122;
+    const fraction = Math.max(0, Math.min(1, (x - left) / (w - 12 - left)));
+    if (dual) {
+      const i =
+        drag.current ?? (Math.abs(fraction - cursors[0]!) <= Math.abs(fraction - cursors[1]!) ? 0 : 1);
+      drag.current = i;
+      setCursors((old) => old.map((v, k) => (k === i ? fraction : v)));
+    } else if (windowRef.current && x >= left) {
+      const { ring, start, end, limit } = windowRef.current;
+      const index = Math.min(limit - 1, ring.nearest(start + fraction * (end - start)));
+      const frameId = ring.frameId(index);
+      if (frameId) update({ jump: { from: 'scope', frameId, time: ring.time(index) } });
+    }
+  }
   const activeIndices = channels.map((_, idx) => idx).filter((idx) => visibleMask[idx]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -178,24 +251,63 @@ export function OscilloscopeCanvas() {
         !(e.target as HTMLElement).closest('input,textarea,select,button,[contenteditable]')
       ) {
         e.preventDefault();
-        setPaused((v) => !v);
+        pause();
       }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [paused, trigger]);
   useEffect(() => {
     frozen.current = runtime.freeze(false);
+    setChannel(0);
     setPaused(false);
     setVisibleMask(channels.map(() => true));
     return () => {
       runtime.freeze(false);
     };
   }, [runtime, channels]);
+  const renderer = useRef<WebGlScopeRenderer | undefined>(undefined);
+  const dirty = useRef(true);
+  useEffect(() => {
+    const layer = gpu.current!;
+    const fallback = () => {
+      renderer.current?.dispose();
+      renderer.current = undefined;
+      layer.hidden = true;
+      runtime.scopeBackend = 'Canvas2D';
+      dirty.current = true;
+    };
+    const restore = () => {
+      try {
+        const context = layer.getContext('webgl2', { alpha: true, antialias: true });
+        if (!context || context.isContextLost()) return fallback();
+        renderer.current = new WebGlScopeRenderer(context);
+        layer.hidden = false;
+        runtime.scopeBackend = 'WebGL2';
+        dirty.current = true;
+      } catch {
+        fallback();
+      }
+    };
+    const lost = (e: Event) => {
+      e.preventDefault();
+      fallback();
+    };
+    layer.addEventListener('webglcontextlost', lost);
+    layer.addEventListener('webglcontextrestored', restore);
+    restore();
+    return () => {
+      layer.removeEventListener('webglcontextlost', lost);
+      layer.removeEventListener('webglcontextrestored', restore);
+      fallback();
+    };
+  }, [runtime]);
   useEffect(() => {
     if (paused) frozen.current ??= runtime.freeze(true);
-    else frozen.current = runtime.freeze(false);
+    else if (armed && mode === 'Normal') frozen.current ??= runtime.freeze(true);
+    else if (armed) frozen.current = runtime.freeze(false);
     const el = canvas.current!,
+      layer = gpu.current!,
       ctx = el.getContext('2d');
     if (!ctx) return;
     let w = 0,
@@ -204,41 +316,116 @@ export function OscilloscopeCanvas() {
       raf = 0,
       last = -1,
       lastHover: Point | null = null;
+
+    let shot = marker;
+    let heldAt = performance.now();
     const traces = channels.map(() => new ScopeTrace());
     const colors = palette(el, channels);
     function resize() {
       dpr = window.devicePixelRatio || 1;
       w = el.clientWidth;
       h = el.clientHeight;
-      el.width = Math.round(w * dpr);
-      el.height = Math.round(h * dpr);
+      if (layer.width !== Math.round(w * dpr) || el.width !== Math.round(w * dpr))
+        el.width = layer.width = Math.round(w * dpr);
+      if (layer.height !== Math.round(h * dpr) || el.height !== Math.round(h * dpr))
+        el.height = layer.height = Math.round(h * dpr);
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       last = -1;
     }
     const frame = () => {
+      if (document.hidden) return;
       if (dpr !== window.devicePixelRatio) resize();
-      const ring = frozen.current ?? runtime.ring;
-      if (w > 130 && h > 100 && (last !== ring.total || lastHover !== pointer.current)) {
+      const live = runtime.ring;
+      const span = seconds * 1e6;
+      if (!paused && mode !== 'Off') {
+        const period =
+          live.length > 1 ? (live.time(live.total - 1) - live.time(live.start)) / (live.length - 1) : 0;
+        const post = period > 0 ? Math.min(span / 2, period * live.capacity * 0.45) : span / 2;
+        const hit = trigger.scan(live, post);
+        if (hit != null) {
+          frozen.current = runtime.freeze(true);
+          shot = hit;
+          heldAt = performance.now();
+          setMarker(hit);
+          setArmed(false);
+          runtime.timeline('trigger', '[Trigger] ' + channels[channel]!.name + ' · ' + edge + ' ' + level);
+          if (trigger.latched) setPaused(true);
+          last = -1;
+        } else if (mode === 'Auto' && frozen.current && performance.now() - heldAt > 1000) {
+          frozen.current = runtime.freeze(false);
+          shot = undefined;
+          setMarker(undefined);
+          setArmed(true);
+        }
+      }
+      const ring = frozen.current ?? live;
+      if (w > 130 && h > 70 && (dirty.current || last !== ring.total || lastHover !== pointer.current)) {
+        dirty.current = false;
         last = ring.total;
         lastHover = pointer.current;
-        render(ctx, ring, channels, w, h, seconds, overlay, activeIndices, lastHover, colors, traces);
+        const latest = ring.length ? ring.time(ring.total - 1) : 0;
+        const end = shot == null ? latest : Math.min(latest, shot + span / 2);
+        const limit = end === latest ? ring.total : Math.min(ring.total, ring.lowerBound(end + 1));
+        const view = { ring, start: end - span, end, limit };
+        windowRef.current = view;
+        render(
+          ctx,
+          ring,
+          channels,
+          w,
+          h,
+          seconds,
+          overlay,
+          activeIndices,
+          lastHover,
+          colors,
+          traces,
+          view,
+          renderer.current,
+          dual ? cursors : undefined,
+          shot,
+        );
+        runtime.rendered();
       }
       raf = requestAnimationFrame(frame);
     };
+    const visibility = () => {
+      cancelAnimationFrame(raf);
+      last = -1;
+      frame();
+    };
+    document.addEventListener('visibilitychange', visibility);
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     resize();
     frame();
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
       observer.disconnect();
       cancelAnimationFrame(raf);
     };
-  }, [runtime, paused, seconds, overlay, theme, visibleMask, channels]);
+  }, [
+    runtime,
+    paused,
+    seconds,
+    overlay,
+    theme,
+    visibleMask,
+    channels,
+    trigger,
+    armed,
+    marker,
+    dual,
+    cursors,
+  ]);
   return (
     <section className="scope pane">
       <h2>
         <Activity />
         示波器
+        <span className="pill font-mono" data-testid="scope-backend-badge">
+          {runtime.scopeBackend}
+        </span>
         <div className="channel-pills">
           {channels.map((ch, idx) => (
             <button
@@ -275,11 +462,7 @@ export function OscilloscopeCanvas() {
             </option>
           ))}
         </select>
-        <button
-          className={paused ? 'accent' : ''}
-          onClick={() => setPaused(!paused)}
-          title="空格键暂停或继续"
-        >
+        <button className={paused ? 'accent' : ''} onClick={pause} title="空格键暂停或继续">
           {paused ? <Play /> : <Pause />}
           {paused ? '继续' : '暂停'}
         </button>
@@ -288,18 +471,93 @@ export function OscilloscopeCanvas() {
           title="清空波形"
           onClick={() => {
             runtime.clearTelemetry();
-            if (frozen.current) frozen.current.clear();
+            arm();
+            update({ jump: undefined });
           }}
         >
           <Trash2 />
         </button>
       </h2>
+      <div className="row scope-tools">
+        <select aria-label="分析通道" value={channel} onChange={(e) => setChannel(+e.target.value)}>
+          {channels.map((ch, i) => (
+            <option key={ch.id} value={i}>
+              {ch.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="触发模式" value={mode} onChange={(e) => setMode(e.target.value as TriggerMode)}>
+          {['Off', 'Auto', 'Normal', 'Single'].map((v) => (
+            <option key={v} value={v}>
+              触发 {v}
+            </option>
+          ))}
+        </select>
+        {mode !== 'Off' && (
+          <>
+            <select aria-label="触发边沿" value={edge} onChange={(e) => setEdge(e.target.value as Edge)}>
+              <option value="rising">↗ 上升沿</option>
+              <option value="falling">↘ 下降沿</option>
+            </select>
+            <input
+              type="number"
+              step="any"
+              aria-label="触发电平"
+              className="short"
+              value={level}
+              onChange={(e) => setLevel(+e.target.value)}
+            />
+            <span className="text-amber">{armed ? '等待触发 · Armed' : '已触发 · Triggered'}</span>
+            <button onClick={arm}>Re-arm</button>
+          </>
+        )}
+        <span className="spacer" />
+        <button aria-pressed={dual} onClick={() => setDual(!dual)}>
+          双游标测量
+        </button>
+        <button aria-pressed={fft} onClick={() => setFft(!fft)}>
+          FFT 频谱
+        </button>
+      </div>
+      {(dual || fft) && (
+        <ScopeAnalysis
+          windowRef={windowRef}
+          channel={channel}
+          cursors={dual ? cursors : undefined}
+          fft={fft}
+          requireRate={
+            runtime.profile.enabledDemuxers.includes('justfloat') && runtime.transport.kind !== 'simulator'
+          }
+        />
+      )}
       <div className="relative grow min-h-0">
+        <canvas
+          ref={gpu}
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full pointer-events-none z-10"
+        />
         <canvas
           ref={canvas}
           aria-label="四通道实时波形"
           className="absolute inset-0 w-full h-full cursor-crosshair"
+          style={{ touchAction: 'none' }}
+          onPointerDown={(e) => {
+            if (dual) {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              move(e.nativeEvent.offsetX);
+            }
+          }}
+          onClick={(e) => {
+            if (!dual) move(e.nativeEvent.offsetX);
+          }}
+          onPointerUp={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
           onPointerMove={(e) => {
+            if (dual && drag.current != null) move(e.nativeEvent.offsetX);
             pointer.current = { x: e.nativeEvent.offsetX, y: e.nativeEvent.offsetY };
           }}
           onPointerLeave={() => {

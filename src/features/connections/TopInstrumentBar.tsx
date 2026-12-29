@@ -1,6 +1,8 @@
+import { ImprovWifiModal } from '../esp/ImprovWifiModal';
 import { useState } from 'react';
 import { CapabilityDiagnosticsModal } from './CapabilityDiagnosticsModal';
 import {
+  Wifi,
   ScanLine,
   Activity,
   Download,
@@ -10,14 +12,7 @@ import {
   ArrowUpRight,
   FlaskConical,
 } from 'lucide-react';
-import {
-  bridge,
-  sessionAt,
-  switchSession,
-  useBench,
-  useRefresh,
-  update,
-} from '../../stores/workbench';
+import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
 
 export const stateLabels = {
   connected: '已连接',
@@ -30,6 +25,7 @@ function rate(value: number) {
   return value >= 1024 ? (value / 1024).toFixed(1) + ' KB/s' : value + ' B/s';
 }
 export function TopInstrumentBar() {
+  const [wifi, setWifi] = useState(false);
   const [diagnostics, setDiagnostics] = useState(false);
   const { runtime, theme, index, count } = useBench();
   useRefresh(200);
@@ -109,6 +105,18 @@ export function TopInstrumentBar() {
         </span>
       </div>
       <div className="spacer" />
+      {runtime.improv.detected && (
+        <button
+          className="accent"
+          aria-label="Improv 已发现"
+          title="Improv 已发现"
+          onClick={() => setWifi(true)}
+        >
+          <Wifi />
+          <span>Improv</span>
+        </button>
+      )}
+      {wifi && <ImprovWifiModal close={() => setWifi(false)} />}
       <button aria-label="能力诊断" title="能力诊断" onClick={() => setDiagnostics(true)}>
         <ScanLine />
         <span>能力诊断</span>

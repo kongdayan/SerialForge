@@ -1,3 +1,4 @@
+import { CalibrationButton } from '../calibration/WeightCalibrationWizardModal';
 import { useState } from 'react';
 import { Boxes, Code2, Eye, EyeOff, Play, RotateCcw, Braces } from 'lucide-react';
 
@@ -240,6 +241,9 @@ export function ThingModelPanel() {
               滑块实时发送
             </label>
           </div>
+        )}
+        {(group === 'weight' || (runtime.transport.kind !== 'simulator' && group === 'all')) && (
+          <CalibrationButton />
         )}
         {profile.attributes
           .filter((a) => group === 'all' || a.group === group)

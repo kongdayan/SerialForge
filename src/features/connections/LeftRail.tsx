@@ -1,3 +1,7 @@
+import { CalibrationButton } from '../calibration/WeightCalibrationWizardModal';
+import { FactoryQcModal } from '../automation/FactoryQcModal';
+import { EspFlasherDrawer } from '../esp/EspFlasherDrawer';
+import { ImprovWifiModal } from '../esp/ImprovWifiModal';
 import { SessionSwitcher, TransportOptions } from './TransportOptions';
 import { PollControls, ProtocolOptions, ReplayControls, RecordControls } from './SessionTools';
 import {
@@ -136,6 +140,7 @@ function SerialOptions({ connected }: { connected: boolean }) {
             onClick={() =>
               run(async () => {
                 await serial.reset(reset);
+                runtime.timeline('reset', '复位 · ' + reset);
                 setSignals({ ...signals, dtr: false, rts: reset === 'dtr-pulse' ? signals.rts : false });
               })
             }
@@ -206,6 +211,7 @@ function ScaleBench({ connected }: { connected: boolean }) {
         <Scale />
         去皮清零
       </button>
+      <CalibrationButton />
     </section>
   );
 }
@@ -219,6 +225,8 @@ export function LeftRail() {
     },
   } = useBench();
   useRefresh();
+  const [tool, setTool] = useState('');
+  const close = () => setTool('');
   const connected = runtime.state === 'connected';
   const busy = runtime.state === 'connecting' || runtime.state === 'closing';
   const idle = runtime.state === 'disconnected';
@@ -278,6 +286,27 @@ export function LeftRail() {
           </button>
           {runtime.state === 'fault' && <div className="text-vermilion">{runtime.lastError}</div>}
         </section>
+        {source !== 'replay' && (
+          <section className="rail-block">
+            <h3>设备工具</h3>
+            <div className="row flex-wrap">
+              <button className={runtime.improv.detected ? 'accent' : ''} onClick={() => setTool('wifi')}>
+                Improv Wi-Fi
+              </button>
+              {(source === 'serial' || source === 'simulator') && (
+                <button disabled={!connected} onClick={() => setTool('flash')}>
+                  固件烧录
+                </button>
+              )}
+              <button disabled={!connected || runtime.readOnly} onClick={() => setTool('qc')}>
+                出厂质检
+              </button>
+            </div>
+            {tool === 'wifi' && <ImprovWifiModal close={close} />}
+            {tool === 'flash' && <EspFlasherDrawer close={close} />}
+            {tool === 'qc' && <FactoryQcModal close={close} />}
+          </section>
+        )}
         {source !== 'replay' && <ProtocolOptions />}
         {source === 'simulator' && !runtime.readOnly && runtime.items['weight.value'] && (
           <ScaleBench connected={connected} />
@@ -320,6 +349,11 @@ export function LeftRail() {
             <b>
               {(memoryBudgetUsedBytes / 1048576).toFixed(1)} / {memoryBudgetLimitBytes / 1048576} MiB
             </b>
+          </div>
+          <div className="sf-num font-mono text-muted">
+            CRC {runtime.metrics.crcErrors} · ACK P95 {runtime.metrics.ackLatencyP95Ms.toFixed(1)} ms
+            <br />
+            绘制 {runtime.metrics.renderFps} fps · 录制积压 {runtime.metrics.recordingBacklogBytes} B
           </div>
           <progress className="w-full" max={memoryBudgetLimitBytes} value={memoryBudgetUsedBytes} />
           <div className="row text-muted justify-between">

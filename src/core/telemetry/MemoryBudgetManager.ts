@@ -13,9 +13,9 @@ export class MemoryBudgetManager {
     this.limitBytes = ((mobile ? 42 : 112) * MiB) / slots;
     this.logBytes = Math.max(4 * MiB, ((mobile ? 4 : 12) * MiB) / slots);
     this.recordingBytes = ((mobile ? 2 : 8) * MiB) / slots;
-    // Include timestamps, validity mask and three levels of five Uint16 offsets/counts.
+    // Include timestamps, frame IDs, validity mask and three levels of five Uint16 offsets/counts.
     // Reserve a full second pool for a paused scope, plus transfer and decoder buffers.
-    const bytesPerRow = 12 + 4 * channels + 10 * channels * (1 / 16 + 1 / 256 + 1 / 4096);
+    const bytesPerRow = 16 + 4 * channels + 10 * channels * (1 / 16 + 1 / 256 + 1 / 4096);
     const pool = (this.limitBytes - this.logBytes - this.recordingBytes - 4 * MiB) / 2;
     this.capacity = Math.floor(pool / bytesPerRow / 4096) * 4096;
   }

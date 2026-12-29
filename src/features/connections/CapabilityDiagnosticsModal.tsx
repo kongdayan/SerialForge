@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
-import { useBench } from '../../stores/workbench';
+import { useBench, sessionAt, useRefresh } from '../../stores/workbench';
 import { Modal } from '../Modal';
 
+export function isolationIdle() {
+  for (let i = 0; i < useBench.getState().count; i++) {
+    const slot = sessionAt(i)?.slot;
+    if (
+      !slot ||
+      Object.values(slot.runtimes).some((r) => r.state !== 'disconnected' || r.flashing || r.recorder.busy)
+    )
+      return false;
+  }
+  return true;
+}
 function detect() {
   const ua = navigator.userAgent;
   const android = /Android/i.test(ua);
@@ -53,6 +64,8 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
       transports: { serial },
     },
   } = useBench();
+  useRefresh(250);
+  const [isolation, setIsolation] = useState('');
   const [info] = useState(detect);
   const [ports, setPorts] = useState('—');
   const [copy, setCopy] = useState('');
@@ -74,9 +87,13 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
     runtime.transport.label,
     runtime.transport === serial &&
       (serial.usingByob ? 'BYOB' : serial.state === 'connected' ? '默认 Reader' : '未连接'),
-    runtime.usingWorker ? 'Worker / Transferable' : '主线程解码',
-    'Canvas2D',
-    '内存录制',
+    runtime.usingSharedMemory
+      ? 'SAB 共享内存'
+      : runtime.usingWorker
+        ? 'Worker / Transferable'
+        : '主线程解码 · Transferable 基线',
+    runtime.scopeBackend,
+    runtime.recorder.usingOPFS ? 'OPFS 分段写盘' : '内存录制',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -119,6 +136,28 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
           <Copy />
           复制诊断信息
         </button>
+        {!globalThis.crossOriginIsolated && (
+          <>
+            <button
+              disabled={
+                !isolationIdle() || !navigator.serviceWorker || location.protocol === 'file:' || !!isolation
+              }
+              onClick={async () => {
+                if (!isolationIdle()) return;
+                setIsolation('注册中…');
+                try {
+                  await navigator.serviceWorker.register('./coi-serviceworker.js');
+                  setIsolation('已注册，请在会话空闲时手动刷新页面');
+                } catch (e) {
+                  setIsolation(String(e));
+                }
+              }}
+            >
+              启用跨源隔离 (SAB 极速模式)
+            </button>
+            <small>{isolation || '需断开所有会话并停止录制和烧录，仅支持 HTTPS 或 localhost'}</small>
+          </>
+        )}
         {copy && <span role="status">{copy}</span>}
       </section>
     </Modal>

@@ -1,3 +1,4 @@
+import { ImprovDecoder, type ImprovPacket } from '../../../features/esp/ImprovCodec';
 import { TextCodec } from '../encoding/textCodec';
 import { RxRules } from '../matcher/RxRules';
 import type { Captures } from '../matcher/TypedRxMatcher';
@@ -5,7 +6,7 @@ import { fireWater, JustFloatParser } from './vofa';
 import type { Channel, Value, OpenThingProfile } from '../../../profiles/schema/openThingSchema';
 import { smartScaleProfile } from '../../../profiles/builtin/smartScaleProfile';
 import { nowUs } from '../../transport/types';
-import { MASK, redact } from '../template/ProtocolTemplateEngine';
+import { MASK, redact, secretKeys } from '../template/ProtocolTemplateEngine';
 
 export interface Frame {
   frameId: number;
@@ -14,6 +15,7 @@ export interface Frame {
   rawBytes: Uint8Array;
   text: string;
   timestampUs: number;
+  deviceTimeUs?: number;
   samples?: Record<string, number>;
   id?: string;
   value?: Value;
@@ -52,7 +54,13 @@ function parse(text: string, channels: Channel[]): Partial<Frame> {
         const n = lookup(obj, c.path);
         if (typeof n === 'number' && Number.isFinite(Math.fround(n))) samples[c.id] = n;
       }
-      if (Object.keys(samples).length || 'ts_us' in obj) return { kind: 'telemetry', samples, seq: obj.seq };
+      if (Object.keys(samples).length || 'ts_us' in obj)
+        return {
+          kind: 'telemetry',
+          samples,
+          seq: obj.seq,
+          deviceTimeUs: Number.isSafeInteger(obj.ts_us) && obj.ts_us >= 0 ? obj.ts_us : undefined,
+        };
     } catch {
       return { kind: 'error', parseError: true };
     }
@@ -85,19 +93,25 @@ export class BoundedStreamDemuxer {
   private channels: Channel[];
   private codec: TextCodec;
   private rules: RxRules;
+  private secrets: Set<string>;
   private floats?: JustFloatParser;
+  private improv?: ImprovDecoder;
+  onImprov: (packet?: ImprovPacket) => void = () => {};
   private csv: boolean;
   pendingId?: string;
   constructor(input: Channel[] | OpenThingProfile = smartScaleProfile) {
     const profile = Array.isArray(input) ? { ...smartScaleProfile, channels: input } : input;
     this.channels = profile.channels;
     this.codec = new TextCodec(profile.encoding);
+    this.secrets = secretKeys(profile.attributes);
     this.rules = new RxRules([...profile.attributes, ...profile.actions]);
+    if (profile.enabledDemuxers.includes('improv-serial')) this.improv = new ImprovDecoder();
     this.csv = profile.enabledDemuxers.includes('firewater');
     if (profile.enabledDemuxers.includes('justfloat'))
       this.floats = new JustFloatParser(profile.justFloatChannels ?? 4);
   }
   setRules(profile: OpenThingProfile) {
+    this.secrets = secretKeys(profile.attributes);
     this.rules = new RxRules([...profile.attributes, ...profile.actions]);
   }
   record(
@@ -107,7 +121,7 @@ export class BoundedStreamDemuxer {
     timestampUs = nowUs(),
     kind: Frame['kind'] = 'log',
   ): Frame {
-    const safe = redact(text);
+    const safe = redact(text, this.secrets);
     return {
       frameId: this.nextId++,
       direction,
@@ -118,6 +132,10 @@ export class BoundedStreamDemuxer {
     };
   }
   reset() {
+    if (this.improv) this.improv = new ImprovDecoder();
+    this.resetLine();
+  }
+  private resetLine() {
     this.floats?.reset();
     this.codec.reset();
     this.length = 0;
@@ -135,11 +153,11 @@ export class BoundedStreamDemuxer {
     try {
       text = this.codec.decode(bytes.subarray(0, this.length));
     } catch {
-      this.reset();
+      this.resetLine();
       return { ...this.record('event', '无效 ASCII 字节', undefined, time, 'error'), parseError: true };
     }
     const overflow = this.overflow;
-    this.reset();
+    this.resetLine();
     if (overflow)
       return { ...this.record('event', '帧超过 64 KiB，已丢弃', undefined, time, 'error'), parseError: true };
     const frame = this.record('rx', text, bytes, time);
@@ -183,15 +201,19 @@ export class BoundedStreamDemuxer {
       }
       return out;
     }
-    for (const b of input) {
+    const text = (b: number) => {
       if (this.cr) {
         out.push(this.finish(b === 10 ? [13, 10] : [13], time));
-        if (b === 10) continue;
+        if (b === 10) return;
       }
       if (b === 13) this.cr = true;
       else if (b === 10 || b === 0) out.push(this.finish([b], time));
       else if (this.length < this.line.length) this.line[this.length++] = b;
       else this.overflow = true;
+    };
+    for (const b of input) {
+      if (this.improv) this.improv.push(b, text, this.onImprov);
+      else text(b);
     }
     return out;
   }

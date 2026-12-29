@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { ArchiveBrowser } from './ArchiveBrowser';
+import { remainingStorage } from '../../core/recording/SessionRecorder';
+import { useState, useEffect } from 'react';
 import { Circle, FileDown, FolderOpen, Play, Pause, StepForward } from 'lucide-react';
 import {
   autoPoll,
@@ -151,6 +153,13 @@ export function ProtocolOptions() {
 export function RecordControls() {
   const { runtime, profile, capture, source } = useBench();
   const recorder = runtime.recorder;
+  const [estimate, setEstimate] = useState<number>();
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    void remainingStorage().then(setEstimate);
+  }, [runtime]);
+  const remaining = recorder.active ? recorder.available : estimate;
+  const speed = runtime.metrics.rxBytesPerSec + runtime.metrics.txBytesPerSec;
   const [raw, setRaw] = useState(false);
   return (
     <section className="rail-block">
@@ -174,13 +183,26 @@ export function RecordControls() {
             原始字节（含敏感数据）
           </label>
           <button
-            disabled={runtime.state !== 'connected'}
+            disabled={checking || (!recorder.active && (recorder.busy || runtime.state !== 'connected'))}
             className={recorder.active ? 'unplug' : ''}
             onClick={() =>
               run(async () => {
                 if (recorder.active) recorder.stop();
                 else {
-                  recorder.start(profile, raw ? 'raw' : 'redacted');
+                  const epoch = runtime.sessionEpoch;
+                  setChecking(true);
+                  const available = await remainingStorage();
+                  setChecking(false);
+                  if (
+                    runtime !== useBench.getState().runtime ||
+                    runtime.state !== 'connected' ||
+                    runtime.sessionEpoch !== epoch
+                  )
+                    return;
+                  recorder.start(profile, raw ? 'raw' : 'redacted', available);
+                  runtime.timeline('connect', '开始录制 · ' + runtime.transport.label);
+                  if (source === 'serial')
+                    runtime.timeline('baud', useBench.getState().settings.baudRate + ' baud');
                   update({ capture: recorder.capture });
                 }
               })
@@ -190,11 +212,28 @@ export function RecordControls() {
           </button>
         </>
       )}
+      {remaining != null && (
+        <small className={remaining < 32 * 1024 ** 2 ? 'text-amber' : 'text-muted'}>
+          磁盘余量 {(remaining / 1024 ** 2).toFixed(1)} MiB{' '}
+          {speed > 0 && ' · 约 ' + Math.floor(remaining / speed / 60) + ' 分钟'}
+        </small>
+      )}
+      {recorder.warning && (
+        <small role="alert" className="text-amber">
+          {recorder.warning}
+        </small>
+      )}
+      {recorder.archive && (
+        <small className="text-cyan">
+          OPFS · {recorder.archive.slice(12, 20)} · {recorder.count} 包
+        </small>
+      )}
+      {recorder.dropped > 0 && <small className="text-vermilion">录制丢弃 {recorder.dropped} 包</small>}
       {capture && (
         <>
           <small className={capture.mode === 'raw' ? 'text-amber' : 'text-muted'}>
             {capture.mode === 'raw' ? '原始' : '脱敏'} · {capture.packets.length} 包{' '}
-            {recorder.full ? ' · 已达上限' : ''}
+            {recorder.full ? ' · 内存导出已达上限' : ''}
           </small>
           <div className="row flex-wrap">
             {(['sforge.json', 'jsonl', 'csv'] as const).map((f) => (
@@ -262,6 +301,7 @@ export function ReplayControls() {
           }}
         />
       </label>
+      <ArchiveBrowser />
       <p className="text-amber">
         只读 ·{' '}
         {replay.capture === demoCapture ? '内置演示' : replay.capture === capture ? '最近录制' : '导入文件'} ·{' '}

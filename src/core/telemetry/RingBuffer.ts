@@ -2,6 +2,7 @@ import { EnvelopePyramid } from './EnvelopePyramid';
 import type { Frame } from '../protocol/demux/BoundedStreamDemuxer';
 
 export class RingBuffer {
+  readonly frameIds: Uint32Array;
   readonly timestamps: Float64Array;
   readonly validity: Uint32Array;
   readonly values: Float32Array[];
@@ -9,6 +10,7 @@ export class RingBuffer {
   get byteLength() {
     return (
       this.timestamps.byteLength +
+      this.frameIds.byteLength +
       this.validity.byteLength +
       this.values.length * this.capacity * 4 +
       this.pyramid.byteLength
@@ -21,6 +23,7 @@ export class RingBuffer {
   ) {
     if (channels.length > 32 || capacity < 1) throw Error('无效环形缓冲区配置');
     this.pyramid = new EnvelopePyramid(this);
+    this.frameIds = new Uint32Array(capacity);
     this.timestamps = new Float64Array(capacity);
     this.validity = new Uint32Array(capacity);
     this.values = channels.map(() => new Float32Array(capacity));
@@ -39,19 +42,32 @@ export class RingBuffer {
     const i = index % this.capacity;
     if (this.validity[i]! & (1 << channel)) return this.values[channel]![i];
   }
-  push(time: number, samples: Record<string, number>) {
-    this.append(time, samples);
+  frameId(index: number) {
+    return index >= this.start && index < this.total ? this.frameIds[index % this.capacity] : undefined;
   }
-  pushBatch(endUs: number, values: Float32Array, stride: number, periodUs = 20) {
+  findFrame(id: number) {
+    for (let i = this.total - 1; i >= this.start; i--) if (this.frameId(i) === id) return i;
+    return -1;
+  }
+  nearest(time: number) {
+    let i = Math.min(this.total - 1, this.lowerBound(time));
+    if (i > this.start && time - this.time(i - 1) < this.time(i) - time) i--;
+    return i;
+  }
+  push(time: number, samples: Record<string, number>, frameId = 0) {
+    this.append(time, frameId, samples);
+  }
+  pushBatch(endUs: number, values: Float32Array, stride: number, periodUs = 20, frameId = 0) {
     const start = Math.max(
       endUs - (values.length / stride - 1) * periodUs,
       this.length ? this.time(this.total - 1) + periodUs : -Infinity,
     );
     for (let i = 0; i < values.length; i += stride)
-      this.append(start + (i / stride) * periodUs, undefined, values, i, stride);
+      this.append(start + (i / stride) * periodUs, frameId, undefined, values, i, stride);
   }
   private append(
     time: number,
+    frameId: number,
     samples?: Record<string, number>,
     batch?: Float32Array,
     offset = 0,
@@ -60,6 +76,7 @@ export class RingBuffer {
     const index = this.total++,
       i = index % this.capacity;
     this.timestamps[i] = time;
+    this.frameIds[i] = frameId;
     let mask = 0;
     for (let c = 0; c < this.channels.length; c++) {
       const n = samples ? samples[this.channels[c]!] : c < stride ? batch![offset + c] : undefined;
@@ -84,6 +101,7 @@ export class RingBuffer {
     const copy = new RingBuffer(this.channels, this.capacity);
     copy.pyramid.copyFrom(this.pyramid);
     copy.total = this.total;
+    copy.frameIds.set(this.frameIds);
     copy.timestamps.set(this.timestamps);
     copy.validity.set(this.validity);
     this.values.forEach((v, i) => copy.values[i]!.set(v));

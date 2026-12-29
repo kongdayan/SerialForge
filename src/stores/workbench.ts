@@ -48,6 +48,7 @@ const engine = new ProtocolTemplateEngine();
 export type Source = keyof typeof sessions;
 export type Selection = { id: string; operation: Operation } | { manual: true };
 interface Workbench {
+  jump?: { from: 'scope' | 'console'; frameId: number; time: number };
   index: number;
   count: number;
   slot: ReturnType<typeof createSlot>;
@@ -236,6 +237,7 @@ function activate(source: Source, runtime: SessionRuntime) {
     live: false,
     playground: false,
     binding: undefined,
+    jump: undefined,
   });
   refreshPreview(selection);
 }
@@ -265,7 +267,7 @@ export function setDemux(mode: 'line' | 'firewater' | 'justfloat') {
     const enabledDemuxers =
       mode === 'justfloat'
         ? ['justfloat']
-        : ['ndjson', 'line-matcher', ...(mode === 'firewater' ? ['firewater'] : [])];
+        : ['ndjson', 'line-matcher', 'improv-serial', ...(mode === 'firewater' ? ['firewater'] : [])];
     configure({ profile: { ...profile, enabledDemuxers, justFloatChannels: 4 } });
     runtime.clearTelemetry();
     if (resume) await runtime.connect();

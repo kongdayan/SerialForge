@@ -720,3 +720,40 @@
     display: none;
   }
 }
+
+@layer components {
+  .scope-tools, .scope-analysis {
+    @apply px-3 py-1 border-b border-bezel text-muted shrink-0;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .scope-tools > *, .scope-analysis .row > * {
+    flex-shrink: 0;
+  }
+  .scope-tools select, .scope-analysis select, .scope-tools button, .scope-tools input.short {
+    width: auto;
+    height: 26px;
+    font-size: 11px;
+  }
+  .scope-analysis svg {
+    color: rgb(var(--sf-cyan));
+    width: clamp(80px, 11vw, 240px);
+    height: 36px;
+  }
+  .log-line.selected {
+    @apply bg-cyan/10 text-ink;
+    box-shadow: inset 3px 0 rgb(var(--sf-cyan));
+  }
+  .log-line time[role='button'] { cursor: pointer; }
+  .log-line time[role='button']:hover { @apply text-cyan underline; }
+}
+@layer components {
+  .lab.side-drawer {
+    margin: 0 0 0 auto;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-block: 0;
+    border-right: 0;
+  }
+}

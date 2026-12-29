@@ -59,7 +59,13 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
     if (!serial?.requestPort) throw Error('存在同型号设备，请手动选择串口');
     return serial.requestPort();
   }
-  async connect({ sessionEpoch = this.epoch + 1, ...settings }: TransportConnectOptions = {}) {
+  connect(options: TransportConnectOptions = {}) {
+    return this.open(options);
+  }
+  private async open(
+    { sessionEpoch = this.epoch + 1, ...settings }: TransportConnectOptions,
+    borrowed?: SerialPort,
+  ) {
     if (this.state !== 'disconnected') throw Error('请先断开当前连接');
     this.epoch = sessionEpoch;
     this.generation++;
@@ -70,7 +76,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
         throw Error('波特率应为 1–12000000');
       if (!this.selected && !globalThis.navigator?.serial)
         throw Error('当前环境不支持 Web Serial，请使用桌面 Chrome / Edge');
-      const port = await this.choosePort();
+      const port = borrowed ?? (await this.choosePort());
       this.port = port;
       const info = port.getInfo?.() ?? {};
       this.label = lookupUsbChip(info.usbVendorId, info.usbProductId);
@@ -234,6 +240,6 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
   async reattachNativePort(port: SerialPort, options: TransportConnectOptions) {
     if (this.state !== 'disconnected') throw Error('串口正在使用');
     this.selected = port;
-    await this.connect(options);
+    await this.open(options, port);
   }
 }

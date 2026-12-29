@@ -1,3 +1,4 @@
+import { parseAnsi } from './ansi';
 import { synthesizeRxTemplate } from '../../core/protocol/matcher/TypedRxMatcher';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Terminal, ArrowDownToLine, SendHorizontal, Trash2 } from 'lucide-react';
@@ -7,8 +8,18 @@ import { EOL, type Eol } from '../../core/protocol/eol';
 import type { Frame } from '../../core/protocol/demux/BoundedStreamDemuxer';
 const tabs = { all: '全部', log: '仅业务日志', telemetry: '仅遥测', hex: 'HEX + ASCII' };
 const height = 24;
-const RecordLine = memo(function RecordLine({ frame, hex }: { frame: Frame; hex: boolean }) {
-  const line = frame.text.replace(/[\x00-\x1f\x7f]/g, '');
+const RecordLine = memo(function RecordLine({
+  frame,
+  hex,
+  selected,
+}: {
+  frame: Frame;
+  hex: boolean;
+  selected: boolean;
+}) {
+  const spans = parseAnsi(frame.text);
+  const line = spans.map((s) => s.text).join('');
+  const jump = () => update({ jump: { from: 'console', frameId: frame.frameId, time: frame.timestampUs } });
   function bind(start?: number, end = line.length) {
     if (frame.direction !== 'rx' || !line) return;
     if (start === undefined) {
@@ -32,8 +43,20 @@ const RecordLine = memo(function RecordLine({ frame, hex }: { frame: Frame; hex:
   }
   const cols = hex ? formatHexAsciiColumns(frame.rawBytes) : null;
   return (
-    <div className={'log-line ' + frame.kind}>
-      <time>
+    <div data-frame={frame.frameId} className={'log-line ' + frame.kind + (selected ? ' selected' : '')}>
+      <time
+        {...(frame.kind === 'telemetry'
+          ? {
+              role: 'button',
+              tabIndex: 0,
+              title: '定位波形',
+              onClick: jump,
+              onKeyDown: (e) => {
+                if (e.key === 'Enter') jump();
+              },
+            }
+          : {})}
+      >
         {new Date(frame.timestampUs / 1000).toTimeString().slice(0, 8)}.
         {String(Math.floor(frame.timestampUs / 1000) % 1000).padStart(3, '0')}
       </time>
@@ -56,13 +79,24 @@ const RecordLine = memo(function RecordLine({ frame, hex }: { frame: Frame; hex:
             if (!sel?.rangeCount || sel.isCollapsed) return;
             const range = sel.getRangeAt(0);
             if (
-              range.startContainer === e.currentTarget.firstChild &&
-              range.endContainer === range.startContainer
-            )
-              bind(range.startOffset, range.endOffset);
+              e.currentTarget.contains(range.startContainer) &&
+              e.currentTarget.contains(range.endContainer)
+            ) {
+              const before = range.cloneRange();
+              before.selectNodeContents(e.currentTarget);
+              before.setEnd(range.startContainer, range.startOffset);
+              const offset = before.toString().length;
+              bind(offset, offset + range.toString().length);
+            }
           }}
         >
-          {line}
+          {spans.length === 1 && !spans[0]?.color && !spans[0]?.bold
+            ? line
+            : spans.map((s, i) => (
+                <span key={i} style={{ color: s.color, fontWeight: s.bold ? 700 : undefined }}>
+                  {s.text}
+                </span>
+              ))}
         </span>
       )}
       {frame.direction === 'rx' && line && (
@@ -146,6 +180,21 @@ export function StreamConsole() {
   const viewport = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
   const [anchor, setAnchor] = useState(0);
+  const jump = useBench((s) => s.jump);
+  useLayoutEffect(() => {
+    if (jump?.from !== 'scope') return;
+    const all = runtime.logs.view();
+    for (let i = all.length - 1; i >= 0; i--) {
+      if (all.at(i)?.frameId !== jump.frameId) continue;
+      setTab('all');
+      setQuery('');
+      setFollow(false);
+      setAnchor(all.head + Math.max(0, i - Math.floor((viewport.current?.clientHeight ?? 0) / height / 2)));
+      viewport.current?.focus({ preventScroll: true });
+      return;
+    }
+    message('对应终端帧已移出缓冲区');
+  }, [jump, runtime]);
   useRefresh(66);
   const view = runtime.logs.view(tab === 'hex' ? 'all' : tab);
   const trimmedQuery = query.trim().toLowerCase();
@@ -167,12 +216,19 @@ export function StreamConsole() {
   const rows = [];
   for (let i = start; i < Math.min(totalCount, start + count); i++) {
     const frame = filtered ? filtered[i]! : view.at(i)!;
-    rows.push(<RecordLine key={frame.frameId} frame={frame} hex={tab === 'hex'} />);
+    rows.push(
+      <RecordLine
+        key={frame.frameId}
+        frame={frame}
+        selected={frame.frameId === jump?.frameId}
+        hex={tab === 'hex'}
+      />,
+    );
   }
   useLayoutEffect(() => {
     const el = viewport.current!;
     if (follow) el.scrollTop = el.scrollHeight;
-    else if (baseHead > 0) el.scrollTop = Math.max(0, anchor - baseHead) * height;
+    else el.scrollTop = Math.max(0, anchor - baseHead) * height;
   }, [follow, view, baseHead, totalCount, anchor]);
   return (
     <section className="console pane">
@@ -233,6 +289,7 @@ export function StreamConsole() {
       <div
         className="grow min-h-0 overflow-auto"
         ref={viewport}
+        tabIndex={-1}
         onScroll={(e) => {
           const el = e.currentTarget;
           const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;

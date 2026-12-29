@@ -51,7 +51,20 @@ export interface CompileOptions {
   timestamp?: number;
 }
 
-export function redact(text: string) {
+export function secretKeys(attributes: Attribute[]) {
+  const keys = attributes.flatMap(
+    (a) => a.fields?.filter((f) => f.secret).map((f) => f.key.toLowerCase()) ?? [],
+  );
+  // Standard fields are already handled by the structured redactor below.
+  return new Set(keys.filter((k) => !/^(pwd|password|passwd|psk|secret|token|api[_-]?key)$/.test(k)));
+}
+export function redact(text: string, secrets?: ReadonlySet<string>) {
+  if (secrets?.size) {
+    // An arbitrary profile key can have an unknown value syntax. Suppress
+    // the whole line without compiling a profile-supplied regular expression.
+    for (const match of text.matchAll(/\b([a-z][\w.-]*)["']?\s*[:=]/gi))
+      if (secrets.has(match[1]!.toLowerCase())) return '[redacted]';
+  }
   // Hide positional credentials as well as named secrets, including device echoes.
   if (/^\+(CWJAP|WIFI_CONFIG):\s*"(?:\\.|[^"\\])*"\s*,/i.test(text)) return '+WIFI_CONFIG:' + MASK;
   if (/(?:CWJAP|WIFI[_.]CONFIG)\s*=\s*(?!\{)|\bset\s+wifi\.config\s/i.test(text))

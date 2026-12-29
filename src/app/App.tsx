@@ -24,6 +24,10 @@ export function App() {
   const source = useBench((s) => s.index + s.source);
   const error = useBench((s) => s.error);
   const [view, setView] = useState('scope');
+  const jump = useBench((s) => s.jump);
+  useEffect(() => {
+    if (jump) setView(jump.from === 'scope' ? 'console' : 'scope');
+  }, [jump]);
   const bench = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;

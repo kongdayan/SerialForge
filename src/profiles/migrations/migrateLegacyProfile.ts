@@ -64,7 +64,7 @@ export function migrateLegacyProfile(attributes = legacyAttributes, actions = le
     dialect: 'at',
     eol: 'CRLF',
     encoding: 'utf-8',
-    enabledDemuxers: ['ndjson', 'line-matcher'],
+    enabledDemuxers: ['ndjson', 'line-matcher', 'improv-serial'],
     channels,
     attributes: attributes.map((a, index) => {
       const base = common(a, a.cmd === 'attr:wifi.config');
