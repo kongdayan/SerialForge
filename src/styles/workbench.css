@@ -642,3 +642,81 @@
     font-size: 11px;
   }
 }
+
+@media (max-width: 1430px) {
+  .top > button span,
+  .top .offline span {
+    display: none;
+  }
+  .top,
+  .meters {
+    gap: 10px;
+  }
+}
+@media (max-width: 1150px) {
+  .top .meters span:nth-child(n + 4) {
+    display: none;
+  }
+}
+@media (max-width: 990px) {
+  .rail button,
+  .rail input:not([type='checkbox']),
+  .rail select,
+  .rail label.row,
+  .rail .file-control,
+  .top button,
+  .top .offline,
+  .lab button,
+  nav button {
+    min-height: 44px;
+  }
+  .rail button,
+  .top > button,
+  .top .offline {
+    min-width: 44px;
+  }
+  .top .offline {
+    justify-content: center;
+  }
+  .rail input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+  }
+  .rail input:not([type='checkbox']),
+  .rail select {
+    font-size: 16px;
+  }
+  .rail label {
+    min-width: 0;
+  }
+  .rail .rail-block {
+    gap: 10px;
+  }
+  .top {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 680px) {
+  .top .pill {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .top .brand svg,
+  .top .spacer {
+    display: none;
+  }
+  .top {
+    justify-content: space-between;
+    gap: 0;
+  }
+  .brand {
+    font-size: 14px;
+  }
+}
+@media (max-width: 350px) {
+  .top .brand {
+    display: none;
+  }
+}

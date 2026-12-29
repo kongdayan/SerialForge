@@ -34,6 +34,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
     negotiatedMtu: null,
   } as const;
   closeDurationMs = 0;
+  usingByob = false;
   openOptions = { ...serialDefaults };
   private port?: SerialPort;
   private reader?: ReadableStreamDefaultReader<Uint8Array> | ReadableStreamBYOBReader;
@@ -44,6 +45,19 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
   private generation = 0;
   constructor(private selected?: SerialPort) {
     super();
+  }
+  private async choosePort() {
+    const serial = globalThis.navigator?.serial;
+    if (this.selected) {
+      const info = this.selected.getInfo?.() ?? {};
+      const matches = (await serial?.getPorts?.())?.filter((port) => {
+        const candidate = port.getInfo();
+        return candidate.usbVendorId === info.usbVendorId && candidate.usbProductId === info.usbProductId;
+      });
+      if (!matches || (matches.length === 1 && matches[0] === this.selected)) return this.selected;
+    }
+    if (!serial?.requestPort) throw Error('存在同型号设备，请手动选择串口');
+    return serial.requestPort();
   }
   async connect({ sessionEpoch = this.epoch + 1, ...settings }: TransportConnectOptions = {}) {
     if (this.state !== 'disconnected') throw Error('请先断开当前连接');
@@ -56,7 +70,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
         throw Error('波特率应为 1–12000000');
       if (!this.selected && !globalThis.navigator?.serial)
         throw Error('当前环境不支持 Web Serial，请使用桌面 Chrome / Edge');
-      const port = this.selected ?? (await navigator.serial.requestPort());
+      const port = await this.choosePort();
       this.port = port;
       const info = port.getInfo?.() ?? {};
       this.label = lookupUsbChip(info.usbVendorId, info.usbProductId);
@@ -78,6 +92,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
       } catch {
         /* Non-byte streams only support the default reader. */
       }
+      this.usingByob = !!byob;
       this.reader = byob ?? stream.getReader();
       port.addEventListener?.('disconnect', this.unplug);
       this.transition('connected');
@@ -118,6 +133,7 @@ export class WebSerialTransport extends TransportBase implements ITransportAdapt
     } finally {
       reader.releaseLock();
       this.reader = undefined;
+      this.usingByob = false;
     }
   }
   async write(payload: Uint8Array, signal?: AbortSignal) {

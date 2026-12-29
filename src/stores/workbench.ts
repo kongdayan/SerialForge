@@ -1,3 +1,7 @@
+import { TransparentBridge } from '../core/session/TransparentBridge';
+import { WebUsbSerialTransport } from '../core/transport/usb/WebUsbSerialTransport';
+import { WebBluetoothTransport } from '../core/transport/ble/WebBluetoothTransport';
+import { WebSocketBridgeTransport } from '../core/transport/websocket/WebSocketBridgeTransport';
 import { ReplayTransport } from '../core/transport/replay/ReplayTransport';
 import type { Capture } from '../core/recording/SessionRecorder';
 import { cleanProfile } from '../profiles/urlCodec';
@@ -18,19 +22,37 @@ import type { Eol } from '../core/protocol/eol';
 import type { Dialect, Operation, Value, OpenThingProfile } from '../profiles/schema/openThingSchema';
 import { smartScaleProfile as profile } from '../profiles/builtin/smartScaleProfile';
 
-export const simulator = new SmartScaleSimulatorTransport();
-export const serial = new WebSerialTransport();
-export const replay = new ReplayTransport();
-export const sessions = {
-  simulator: new SessionRuntime(simulator),
-  serial: new SessionRuntime(serial),
-  replay: new SessionRuntime(replay),
-};
+export const maxSessions = 4;
+export const bridge = new TransparentBridge();
+function createSlot(initialProfile = profile) {
+  const transports = {
+    simulator: new SmartScaleSimulatorTransport(),
+    serial: new WebSerialTransport(),
+    replay: new ReplayTransport(),
+    usb: new WebUsbSerialTransport(),
+    ble: new WebBluetoothTransport(),
+    websocket: new WebSocketBridgeTransport(),
+  };
+  const runtimes = Object.fromEntries(
+    Object.entries(transports).map(([name, transport]) => [
+      name,
+      new SessionRuntime(transport, initialProfile, 20, maxSessions),
+    ]),
+  ) as Record<keyof typeof transports, SessionRuntime>;
+  return { transports, runtimes, seq: 0 };
+}
+const firstSlot = createSlot();
+export const sessions = firstSlot.runtimes;
+export const { simulator, serial, replay } = firstSlot.transports;
 const engine = new ProtocolTemplateEngine();
-let seq = 0;
 export type Source = keyof typeof sessions;
 export type Selection = { id: string; operation: Operation } | { manual: true };
 interface Workbench {
+  index: number;
+  count: number;
+  slot: ReturnType<typeof createSlot>;
+  pollInterval: number;
+  signals: { dtr: boolean; rts: boolean; brk: boolean };
   source: Source;
   profile: OpenThingProfile;
   playground: boolean;
@@ -50,31 +72,64 @@ interface Workbench {
   theme: 'dark' | 'light';
   live: boolean;
 }
-export const useBench = create<Workbench>(() => ({
-  source: 'simulator',
-  profile,
-  playground: false,
-  runtime: sessions.simulator,
-  settings: serialDefaults,
-  dialect: profile.dialect,
-  templates: defaults,
-  eol: profile.eol,
-  manual: '',
-  mode: 'ASCII',
-  selection: { id: 'weight.value', operation: 'get' },
-  error: '',
-  theme: 'dark',
-  live: false,
-}));
+function initialState(slot: ReturnType<typeof createSlot>, index: number): Workbench {
+  const { profile } = slot.runtimes.simulator;
+  return {
+    slot,
+    index,
+    count: index + 1,
+    pollInterval: 1000,
+    signals: { dtr: false, rts: false, brk: false },
+    source: 'simulator',
+    profile,
+    playground: false,
+    runtime: slot.runtimes.simulator,
+    settings: { ...serialDefaults },
+    dialect: profile.dialect,
+    templates: structuredClone(defaults),
+    eol: profile.eol,
+    manual: '',
+    mode: 'ASCII',
+    selection: { id: 'weight.value', operation: 'get' },
+    error: '',
+    theme: 'dark',
+    live: false,
+  };
+}
+export const useBench = create<Workbench>(() => initialState(firstSlot, 0));
 export const update = useBench.setState;
 const read = useBench.getState;
+// Only the active workspace is subscribed by React. Parked runtimes keep streaming.
+const parked = new Map<number, Workbench>();
+export function sessionAt(index: number) {
+  return read().index === index ? read() : parked.get(index);
+}
+function focusSession(next: Workbench) {
+  const current = read();
+  parked.set(current.index, current);
+  parked.delete(next.index);
+  update({ ...next, count: Math.max(current.count, next.count), theme: current.theme }, true);
+  select();
+}
+export function addSession() {
+  const { count } = read();
+  if (count < maxSessions) focusSession(initialState(createSlot(structuredClone(profile)), count));
+}
+export function switchSession(index: number) {
+  const target = parked.get(index);
+  if (target && index < read().count) focusSession(target);
+}
 export const message = (e: unknown) => update({ error: e instanceof Error ? e.message : String(e) });
 export async function run(action: () => Promise<unknown>) {
+  const { index, runtime } = read();
   update({ error: '' });
   try {
     await action();
   } catch (e) {
-    message(e);
+    const owner = sessionAt(index);
+    if (owner?.runtime !== runtime) return;
+    if (read().index === index) message(e);
+    else parked.set(index, { ...owner, error: e instanceof Error ? e.message : String(e) });
   }
 }
 export function useRefresh(ms = 100) {
@@ -84,8 +139,8 @@ export function useRefresh(ms = 100) {
     return () => clearInterval(timer);
   }, [ms]);
 }
-function compile(selection: Selection) {
-  const { mode, eol, manual, runtime, dialect, templates, profile } = read();
+function compile(selection: Selection, bench = read()) {
+  const { mode, eol, manual, runtime, dialect, templates, profile, slot } = bench;
   if ('manual' in selection) return compileManual(manual, mode, eol, profile.encoding);
   const { id, operation } = selection;
   const item = profile.attributes.find((a) => a.id === id) ?? profile.actions.find((a) => a.id === id);
@@ -98,7 +153,7 @@ function compile(selection: Selection) {
     templates: templates[dialect],
     eol,
     encoding: profile.encoding,
-    seq: ++seq,
+    seq: ++slot.seq,
   });
 }
 function sameSelection(a: Selection, b: Selection) {
@@ -155,7 +210,12 @@ export function pollAll() {
 }
 
 export function autoPoll(interval: number, enabled: boolean) {
-  read().runtime.setPolling(interval, enabled ? (id) => compile({ id, operation: 'get' }) : undefined);
+  const { runtime, index } = read();
+  update({ pollInterval: interval });
+  runtime.setPolling(
+    interval,
+    enabled ? (id) => compile({ id, operation: 'get' }, sessionAt(index)!) : undefined,
+  );
 }
 function activate(source: Source, runtime: SessionRuntime) {
   const { profile } = runtime;
@@ -180,22 +240,27 @@ function activate(source: Source, runtime: SessionRuntime) {
   refreshPreview(selection);
 }
 export function importProfile(input: OpenThingProfile) {
-  const { source, runtime } = read();
+  const {
+    source,
+    runtime,
+    slot: { runtimes: sessions },
+  } = read();
   const next = cleanProfile(input);
   runtime.release();
-  sessions[source] = new SessionRuntime(runtime.transport, next);
+  sessions[source] = new SessionRuntime(runtime.transport, next, 20, maxSessions);
   activate(source, sessions[source]);
 }
 export function loadReplay(capture: Capture) {
   if (read().source !== 'replay') throw Error('请先选择回放');
   importProfile(capture.profile);
-  replay.capture = capture;
+  read().slot.transports.replay.capture = capture;
 }
 export function setDemux(mode: 'line' | 'firewater' | 'justfloat') {
   const { source, runtime, profile } = read();
   const resume = source === 'simulator' && runtime.state === 'connected';
   return run(async () => {
     if (resume) await runtime.disconnect();
+    if (read().runtime !== runtime) return;
     if (runtime.state !== 'disconnected') throw Error('请先断开设备');
     const enabledDemuxers =
       mode === 'justfloat'
@@ -207,14 +272,20 @@ export function setDemux(mode: 'line' | 'firewater' | 'justfloat') {
   });
 }
 export function changeSource(source: Source) {
-  const { runtime, profile, source: previous } = read();
+  const {
+    runtime,
+    profile,
+    source: previous,
+    slot: { runtimes: sessions },
+  } = read();
   void run(async () => {
     await runtime.disconnect();
+    if (read().runtime !== runtime) return;
     runtime.release();
     if (previous !== 'replay' && source !== 'replay') {
       const next = sessions[source];
       if (next.profile.channels !== profile.channels)
-        sessions[source] = new SessionRuntime(next.transport, profile);
+        sessions[source] = new SessionRuntime(next.transport, profile, 20, maxSessions);
       else next.configure(profile);
     }
     activate(source, sessions[source]);

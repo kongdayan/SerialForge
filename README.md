@@ -13,8 +13,8 @@
 - **跨传输层统一接入 (Multi-Transport HAL)**：
   - **Web Serial**：支持高达 `12 Mbps` 自定义波特率、`1 MB` 接收缓冲、BYOB 零拷贝读取池、9 步无死锁静默断开、`DTR/RTS` 硬件信号控制与 ESP32 经典 / USB-JTAG 复位序列。
   - **WebUSB (M3)**：内置用户态 CDC-ACM / CP210x / CH34x / FTDI 协议栈，支持 Android 手机通过 Type-C OTG 直连开发板。
-  - **Web Bluetooth (M3)**：支持 BLE NUS / HM-10 / 自定义 GATT 无线串口与保守分片串行流控。
-  - **WebSocket Bridge (M3)**：配合 `tools/bridge/` 安全串口桥，支持 Safari / iPadOS 与异地远程实验室联调。
+  - **Web Bluetooth (M3)**：支持 BLE NUS / HM-10 / Microchip / 自定义 GATT 无线串口与保守分片串行流控。
+  - **WebSocket Bridge (M3)**：配合 [Node.js 串口桥](tools/bridge/README.md)，支持 Safari / iPadOS 与异地远程实验室联调。
   - **内置智能硬件仿真与故障注入回放**：无需连接物理开发板即可体验 `100 Hz` 智能称重传感器闭环调参及 `50 kHz` 极限波形压测。
 - **OpenThing v2 双向模板化物模型**：
   - 声明式定义设备属性与动作，内置 **标准 AT / 冒号 KV / 空格 CLI / NDJSON RPC / 二进制 HEX+CRC** 方言一键切换。
@@ -25,6 +25,15 @@
   - Raw-Bytes-First 有界解复用，支持业务日志与遥测帧分离检视、HEX+ASCII 双栏帧解剖、OPFS 磁盘分段录制与 ESP32 Improv 配网 / `esptool-js` 免拔插固件烧录（M4）。
 
 ---
+
+## M3 连接与会话
+
+- 通过顶部「能力诊断」检查当前浏览器暴露的接口、已授权串口数和实际运行路径。复制结果不包含配对令牌。设备连接仍需在浏览器中授权。
+- 桌面优先选择 Web Serial。Android 可依次尝试 Web Serial、WebUSB OTG 和 BLE。WebUSB 从描述符选择首个匹配的接口对，FTDI 为实验性支持。重新连接同型号板卡时请在系统选择器中确认目标。
+- BLE 默认每次写入 20 字节。大分片失败后，后续写入恢复为 20 字节。失败帧可能已部分送达，请先核对设备状态。
+- 在「设备连接」点击加号创建会话，最多同时使用四个。切换会话保留后台采集和轮询。工作台按四个会话分配内存预算，单个会话可回看的时长随采样率和通道数变化。
+- 「透明桥接」在两个可写会话间双向转发原始 RX 字节，可能包含敏感数据或设备指令。每个方向最多积压 32 个数据块、64 KiB。断线、背压、写入失败或连续重复回环会暂停桥接，未发送的数据块不会自动重放。
+- 本机测试可运行 `node tools/bridge/ws-serial-bridge.mjs --mock --allow-observers`，在工作台中选择 WebSocket 和 sforge-v1，填入启动时的配对令牌。远程访问、串口驱动和只读旁听见[串口桥使用说明](tools/bridge/README.md)。
 
 ## M2 使用与验证
 

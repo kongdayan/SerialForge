@@ -26,6 +26,9 @@ export class PipelineBridge {
       /* CSP or platform without module workers: keep the synchronous decoder. */
     }
   }
+  get usingWorker() {
+    return !!this.worker;
+  }
   get queuedBytes() {
     return this.queued;
   }

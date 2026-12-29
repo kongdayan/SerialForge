@@ -188,6 +188,9 @@ export function OscilloscopeCanvas() {
     frozen.current = runtime.freeze(false);
     setPaused(false);
     setVisibleMask(channels.map(() => true));
+    return () => {
+      runtime.freeze(false);
+    };
   }, [runtime, channels]);
   useEffect(() => {
     if (paused) frozen.current ??= runtime.freeze(true);

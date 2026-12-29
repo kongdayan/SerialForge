@@ -13,6 +13,7 @@ export type Result = 'sent' | 'superseded' | 'dropped';
 interface Job {
   packet: CompiledTxPacket;
   priority: Priority;
+  signal?: AbortSignal;
   resolve: (result: Result) => void;
   reject: (err: unknown) => void;
 }
@@ -29,7 +30,7 @@ export class TxScheduler {
   get depth() {
     return this.queue.length;
   }
-  enqueue(packet: CompiledTxPacket, priority = Priority.Terminal): Promise<Result> {
+  enqueue(packet: CompiledTxPacket, priority = Priority.Terminal, signal?: AbortSignal): Promise<Result> {
     if (this.controller.signal.aborted) return Promise.reject(Error('发送已停止'));
     if (priority === Priority.Background && (this.running || this.depth)) return Promise.resolve('dropped');
     if (priority === Priority.Live || priority === Priority.Explicit) {
@@ -38,7 +39,7 @@ export class TxScheduler {
     }
     if (this.depth >= 256) return Promise.reject(Error('发送队列已满'));
     return new Promise((resolve, reject) => {
-      this.queue.push({ packet, priority, resolve, reject });
+      this.queue.push({ packet, priority, signal, resolve, reject });
       this.queue.sort((a, b) => a.priority - b.priority);
       void this.drain();
     });
@@ -64,8 +65,16 @@ export class TxScheduler {
       this.wake = undefined;
       const job = this.queue.shift();
       if (!job) break;
+      if (job.signal?.aborted) {
+        job.reject(job.signal.reason);
+        continue;
+      }
       try {
-        await this.transmit(job.packet, this.controller.signal);
+        const signal =
+          job.signal && AbortSignal.any
+            ? AbortSignal.any([job.signal, this.controller.signal])
+            : this.controller.signal;
+        await this.transmit(job.packet, signal);
         job.resolve('sent');
       } catch (error) {
         job.reject(error);

@@ -42,6 +42,7 @@ export interface TransportErrorEvent {
 export interface ITransportAdapter {
   readonly id: string;
   readonly kind: TransportKind;
+  readonly readOnly?: boolean;
   readonly label: string;
   readonly capabilities: TransportCapabilities;
   connect(options: TransportConnectOptions): Promise<void>;

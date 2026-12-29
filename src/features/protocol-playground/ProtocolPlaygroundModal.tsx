@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy, Download, X } from 'lucide-react';
+import { Modal } from '../Modal';
+import { useState } from 'react';
+import { Copy, Download } from 'lucide-react';
 import { configure, update, useBench } from '../../stores/workbench';
 import { BoundedStreamDemuxer } from '../../core/protocol/demux/BoundedStreamDemuxer';
 import { TypedRxMatcher } from '../../core/protocol/matcher/TypedRxMatcher';
@@ -26,35 +27,6 @@ function changeItem(profile: OpenThingProfile, item: Item) {
 function close() {
   update({ playground: false, binding: undefined });
 }
-function Modal({
-  title,
-  children,
-  compact = false,
-}: {
-  title: string;
-  children: ReactNode;
-  compact?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    if (el.showModal) el.showModal();
-    else el.open = true;
-    return () => el.close?.();
-  }, []);
-  return (
-    <dialog ref={ref} aria-label={title} onCancel={close} className={'lab ' + (compact ? 'compact' : '')}>
-      <h2>
-        {title}
-        <span className="spacer" />
-        <button aria-label="关闭" onClick={close}>
-          <X />
-        </button>
-      </h2>
-      {children}
-    </dialog>
-  );
-}
 export function BindAttributeModal() {
   const { binding, profile } = useBench();
   const [id, setId] = useState(binding?.id ?? '');
@@ -74,7 +46,7 @@ export function BindAttributeModal() {
     error = String(e);
   }
   return (
-    <Modal title="绑定属性" compact>
+    <Modal close={close} title="绑定属性" compact>
       <section className="space-y-3 p-4">
         <pre>{binding.line}</pre>
         <label>
@@ -321,7 +293,7 @@ export function ProtocolPlaygroundModal() {
   const selected = options.find((o) => o.key === key) ?? options[0];
   const [tab, setTab] = useState('收发测试');
   return (
-    <Modal title="协议实验室">
+    <Modal close={close} title="协议实验室">
       <div className="lab-tabs row p-3">
         {['收发测试', 'PROTOCOL.md', 'serialforge_protocol.h'].map((name) => (
           <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>

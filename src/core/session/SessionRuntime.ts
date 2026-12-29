@@ -43,8 +43,15 @@ export class SessionRuntime {
       this.budget.capacity,
     ));
   }
+  get usingWorker() {
+    return !!this.pipeline?.usingWorker;
+  }
   get readOnly() {
-    return this.transport.kind === 'replay' || this.profile.enabledDemuxers.includes('justfloat');
+    return (
+      this.transport.readOnly ||
+      this.transport.kind === 'replay' ||
+      this.profile.enabledDemuxers.includes('justfloat')
+    );
   }
   get polling() {
     return this.pollTimer != null;
@@ -106,8 +113,9 @@ export class SessionRuntime {
     readonly transport: ITransportAdapter,
     public profile: OpenThingProfile = smartScaleProfile,
     public interFrameDelayMs = 20,
+    budgetSlots = 1,
   ) {
-    this.budget = new MemoryBudgetManager(profile.channels.length);
+    this.budget = new MemoryBudgetManager(profile.channels.length, undefined, budgetSlots);
     this.logs = new FrameStore(20000, this.budget.logBytes, true);
     this.recorder = new SessionRecorder(this.budget.recordingBytes);
     this.demux = new BoundedStreamDemuxer(profile);
@@ -372,16 +380,32 @@ export class SessionRuntime {
   send(
     packet: CompiledTxPacket,
     priority = packet.operation === 'get' ? Priority.Get : packet.id ? Priority.Explicit : Priority.Terminal,
+    signal?: AbortSignal,
   ) {
     if (this.readOnly) return Promise.reject(Error('当前模式只读，禁止发送'));
     if (!this.scheduler || this.state !== 'connected') return Promise.reject(Error('请先连接设备'));
     const scheduler = this.scheduler;
     scheduler.interFrameDelayMs = this.interFrameDelayMs;
-    const sent = scheduler.enqueue(packet, priority);
+    const sent = scheduler.enqueue(packet, priority, signal);
     this.counters.txQueueDepth = scheduler.depth;
     return sent.finally(() => {
       if (scheduler === this.scheduler) this.counters.txQueueDepth = scheduler.depth;
     });
+  }
+  forward(bytes: Uint8Array, signal: AbortSignal) {
+    // A raw transfer may include partial credentials. Only raw captures retain the payload.
+    const label = '透明桥接 · ' + bytes.length + ' B';
+    return this.send(
+      {
+        bytes,
+        byteLength: bytes.length,
+        previewText: '',
+        redactedPreviewText: label,
+        hexPreview: '',
+      },
+      Priority.Terminal,
+      signal,
+    );
   }
   private async transmit(packet: CompiledTxPacket, signal: AbortSignal) {
     const item = packet.id ? this.items[packet.id] : undefined;

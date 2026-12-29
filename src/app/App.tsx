@@ -21,7 +21,7 @@ export function App() {
   const lab = useBench((s) => s.playground);
   const binding = useBench((s) => s.binding);
   const theme = useBench((s) => s.theme);
-  const source = useBench((s) => s.source);
+  const source = useBench((s) => s.index + s.source);
   const error = useBench((s) => s.error);
   const [view, setView] = useState('scope');
   const bench = useRef<HTMLDivElement>(null);
@@ -70,10 +70,10 @@ export function App() {
     <main className="workbench" data-view={view}>
       <TopInstrumentBar />
       <div className="bench" ref={bench}>
-        <LeftRail />
+        <LeftRail key={'rail-' + source} />
         {divider('left')}
         <div className="middle">
-          <OscilloscopeCanvas />
+          <OscilloscopeCanvas key={'scope-' + source} />
           {divider('height')}
           <StreamConsole key={source} />
         </div>

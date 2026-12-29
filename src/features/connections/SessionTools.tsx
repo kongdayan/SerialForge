@@ -5,7 +5,6 @@ import {
   configure,
   importProfile,
   loadReplay,
-  replay,
   run,
   setDemux,
   update,
@@ -19,7 +18,7 @@ import { download, readFile } from '../files';
 
 export function PollControls() {
   const { runtime } = useBench();
-  const [interval, setIntervalMs] = useState(1000);
+  const [interval, setIntervalMs] = useState(useBench.getState().pollInterval);
   return (
     <>
       <label className="row">
@@ -114,7 +113,11 @@ export function ProtocolOptions() {
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
-              if (file) void run(async () => importProfile(parseProfile(await readFile(file, 131072))));
+              if (file)
+                void run(async () => {
+                  const input = parseProfile(await readFile(file, 131072));
+                  if (useBench.getState().runtime === runtime) importProfile(input);
+                });
             }}
           />
         </label>
@@ -223,7 +226,13 @@ const labels: Record<keyof Faults, string> = {
   corrupt: 'CRC/字节污染 Corrupt',
 };
 export function ReplayControls() {
-  const { runtime, capture } = useBench();
+  const {
+    runtime,
+    capture,
+    slot: {
+      transports: { replay },
+    },
+  } = useBench();
   const idle = runtime.state === 'disconnected';
   return (
     <div className="space-y-2">
@@ -245,7 +254,11 @@ export function ReplayControls() {
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
-            if (f) void run(async () => loadReplay(parseCapture(await readFile(f, 24 * 1024 * 1024))));
+            if (f)
+              void run(async () => {
+                const input = parseCapture(await readFile(f, 24 * 1024 * 1024));
+                if (useBench.getState().runtime === runtime) loadReplay(input);
+              });
           }}
         />
       </label>

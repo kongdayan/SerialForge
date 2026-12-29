@@ -1,3 +1,4 @@
+import { SessionSwitcher, TransportOptions } from './TransportOptions';
 import { PollControls, ProtocolOptions, ReplayControls, RecordControls } from './SessionTools';
 import {
   Cable,
@@ -19,8 +20,6 @@ import {
   pollAll,
   run,
   select,
-  serial,
-  simulator,
   update,
   useBench,
   useRefresh,
@@ -30,14 +29,26 @@ import type { ResetSequence } from '../../core/transport/serial/WebSerialTranspo
 import type { SerialOpenOptions } from '../../core/transport/types';
 
 function SerialOptions({ connected }: { connected: boolean }) {
-  const settings = useBench((s) => s.settings);
+  const {
+    settings,
+    source,
+    runtime,
+    signals,
+    slot: {
+      transports: { serial },
+    },
+  } = useBench();
+  const native = source === 'serial';
+  const setSignals = (next: typeof signals) => {
+    if (useBench.getState().runtime === runtime) update({ signals: next });
+  };
   const [reset, setReset] = useState<ResetSequence>('classic-esp32');
-  const [signals, setSignals] = useState({ dtr: false, rts: false, brk: false });
-  const hardware = settings.flowControl === 'hardware';
+
+  const hardware = source !== 'usb' && settings.flowControl === 'hardware';
   const patch = (changes: Partial<SerialOpenOptions>) => update({ settings: { ...settings, ...changes } });
   return (
     <>
-      <fieldset disabled={connected} className="grid grid-cols-2 gap-2">
+      <fieldset disabled={runtime.state !== 'disconnected'} className="grid grid-cols-2 gap-2">
         <label className="col-span-2">
           波特率
           <input
@@ -54,87 +65,100 @@ function SerialOptions({ connected }: { connected: boolean }) {
             <option key={n}>{n}</option>
           ))}
         </datalist>
-        {(['dataBits', 'stopBits', 'parity', 'flowControl', 'bufferSize'] as const).map((key, i) => (
-          <label key={key} className={i === 4 ? 'col-span-2' : ''}>
-            {['数据位', '停止位', '校验', '流控', '接收缓冲区'][i]}
-            <select
-              value={settings[key]}
-              onChange={(e) =>
-                patch({ [key]: typeof settings[key] === 'number' ? +e.target.value : e.target.value })
-              }
-            >
-              {[
-                [7, 8],
-                [1, 2],
-                ['none', 'even', 'odd'],
-                ['none', 'hardware'],
-                [1048576, 65536],
-              ][i]!.map((v) => (
-                <option key={v} value={v}>
-                  {i === 4 ? (v === 1048576 ? '1 MiB · 自动回退' : '64 KiB') : v}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        {(['dataBits', 'stopBits', 'parity', 'flowControl', 'bufferSize'] as const).map((key, i) =>
+          !native && (key === 'bufferSize' || (key === 'flowControl' && source === 'usb')) ? null : (
+            <label key={key} className={i === 4 ? 'col-span-2' : ''}>
+              {['数据位', '停止位', '校验', '流控', '接收缓冲区'][i]}
+              <select
+                value={settings[key]}
+                onChange={(e) =>
+                  patch({ [key]: typeof settings[key] === 'number' ? +e.target.value : e.target.value })
+                }
+              >
+                {[
+                  [7, 8],
+                  [1, 2],
+                  ['none', 'even', 'odd'],
+                  ['none', 'hardware'],
+                  [1048576, 65536],
+                ][i]!.map((v) => (
+                  <option key={v} value={v}>
+                    {i === 4 ? (v === 1048576 ? '1 MiB · 自动回退' : '64 KiB') : v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ),
+        )}
       </fieldset>
-      {connected && (
+      {native && connected && (
         <div className="text-muted">
           {serial.label} · {serial.openOptions.bufferSize / 1024} KiB
         </div>
       )}
       <div className="row">
-        {(['dtr', 'rts', 'brk'] as const).map((k) => (
+        {(['dtr', 'rts', 'brk'] as const).map((k) =>
+          source === 'usb' && k === 'brk' ? null : (
+            <button
+              key={k}
+              className="flex-1"
+              disabled={
+                !connected || !runtime.transport.capabilities.canControlSignals || (hardware && k === 'rts')
+              }
+              aria-pressed={connected && signals[k]}
+              onClick={() =>
+                run(async () => {
+                  const next = { ...signals, [k]: !signals[k] };
+                  await runtime.transport.setSignals!({ [k]: next[k] });
+                  setSignals(next);
+                })
+              }
+            >
+              {k === 'brk' ? 'Break' : k.toUpperCase()}
+            </button>
+          ),
+        )}
+      </div>
+      {native && (
+        <div className="row">
+          <select
+            aria-label="复位序列"
+            value={reset}
+            onChange={(e) => setReset(e.target.value as ResetSequence)}
+          >
+            <option value="classic-esp32">Classic ESP32</option>
+            <option value="esp-usb-jtag">ESP USB-JTAG</option>
+            <option value="dtr-pulse">DTR Pulse</option>
+          </select>
           <button
-            key={k}
-            className="flex-1"
-            disabled={!connected || (hardware && k === 'rts')}
-            aria-pressed={connected && signals[k]}
+            title="复位"
+            disabled={!connected || (hardware && reset !== 'dtr-pulse')}
             onClick={() =>
               run(async () => {
-                const next = { ...signals, [k]: !signals[k] };
-                await serial.setSignals({ [k]: next[k] });
-                setSignals(next);
+                await serial.reset(reset);
+                setSignals({ ...signals, dtr: false, rts: reset === 'dtr-pulse' ? signals.rts : false });
               })
             }
           >
-            {k === 'brk' ? 'Break' : k.toUpperCase()}
+            <RotateCcw />
+            复位
           </button>
-        ))}
-      </div>
-      <div className="row">
-        <select
-          aria-label="复位序列"
-          value={reset}
-          onChange={(e) => setReset(e.target.value as ResetSequence)}
-        >
-          <option value="classic-esp32">Classic ESP32</option>
-          <option value="esp-usb-jtag">ESP USB-JTAG</option>
-          <option value="dtr-pulse">DTR Pulse</option>
-        </select>
-        <button
-          title="复位"
-          disabled={!connected || (hardware && reset !== 'dtr-pulse')}
-          onClick={() =>
-            run(async () => {
-              await serial.reset(reset);
-              setSignals({ ...signals, dtr: false, rts: reset === 'dtr-pulse' ? signals.rts : false });
-            })
-          }
-        >
-          <RotateCcw />
-          复位
-        </button>
-      </div>
+        </div>
+      )}
       {hardware && <small>硬件流控已接管 RTS</small>}
-      {!connected && serial.closeDurationMs > 0 && (
+      {native && !connected && serial.closeDurationMs > 0 && (
         <small>上次关闭耗时 {serial.closeDurationMs.toFixed(1)} ms</small>
       )}
     </>
   );
 }
 function ScaleBench({ connected }: { connected: boolean }) {
-  const runtime = useBench((s) => s.runtime);
+  const {
+    runtime,
+    slot: {
+      transports: { simulator },
+    },
+  } = useBench();
   useRefresh(33);
   const load = simulator.loadGrams;
   const tare = { id: 'weight.tare', operation: 'exec' } as const;
@@ -186,7 +210,14 @@ function ScaleBench({ connected }: { connected: boolean }) {
   );
 }
 export function LeftRail() {
-  const { source, runtime, settings } = useBench();
+  const {
+    source,
+    runtime,
+    settings,
+    slot: {
+      transports: { simulator, websocket },
+    },
+  } = useBench();
   useRefresh();
   const connected = runtime.state === 'connected';
   const busy = runtime.state === 'connecting' || runtime.state === 'closing';
@@ -199,6 +230,7 @@ export function LeftRail() {
         设备连接
       </h2>
       <div className="overflow-y-auto">
+        <SessionSwitcher />
         <section className="rail-block">
           <label>
             传输方式
@@ -209,15 +241,29 @@ export function LeftRail() {
             >
               <option value="simulator">{simulator.label}</option>
               <option value="serial">Web Serial</option>
+              <option value="usb">WebUSB (Android OTG / 免驱)</option>
+              <option value="ble">Web Bluetooth (BLE UART)</option>
+              <option value="websocket">WebSocket 远程串口桥</option>
               <option value="replay">录制回放 · Replay &amp; 故障注入</option>
             </select>
           </label>
           {source === 'replay' && <ReplayControls />}
-          {source === 'serial' && <SerialOptions key={runtime.sessionEpoch} connected={connected} />}
+          <TransportOptions />
+          {(source === 'serial' ||
+            source === 'usb' ||
+            (source === 'websocket' &&
+              websocket.options.protocol === 'sforge-v1' &&
+              !websocket.readOnly)) && <SerialOptions key={runtime.sessionEpoch} connected={connected} />}
           <button
             className={idle ? 'primary' : 'unplug'}
             disabled={busy}
-            onClick={() => run(() => (idle ? runtime.connect(settings) : runtime.disconnect()))}
+            onClick={() =>
+              run(() => {
+                if (!idle) return runtime.disconnect();
+                update({ signals: { dtr: false, rts: false, brk: false } });
+                return runtime.connect(source === 'usb' ? { ...settings, flowControl: 'none' } : settings);
+              })
+            }
           >
             {idle ? <Plug /> : <Unplug />}
             {busy
