@@ -3,8 +3,11 @@ import type { RingBuffer } from '../../core/telemetry/RingBuffer';
 import { useRefresh } from '../../stores/workbench';
 import { analyzeFft } from './FftAnalyzer';
 import { measureCursors } from './TriggerEngine';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
 
 export type WindowData = { ring: RingBuffer; start: number; end: number; limit: number };
+
 export function ScopeAnalysis({
   windowRef,
   channel,
@@ -47,7 +50,7 @@ export function ScopeAnalysis({
         </>
       );
     } catch (e) {
-      spectrum = <span className="text-amber">{String(e).replace('Error: ', '')}</span>;
+      spectrum = <span className="text-warning">{String(e).replace('Error: ', '')}</span>;
     }
   }
   return (
@@ -66,12 +69,19 @@ export function ScopeAnalysis({
       )}
       {fft && (
         <div className="row">
-          <select aria-label="FFT 点数" value={n} onChange={(e) => setN(+e.target.value)}>
+          <NativeSelect
+            density="xs"
+            width="auto"
+            aria-label="FFT 点数"
+            value={n}
+            onChange={(e) => setN(+e.target.value)}
+          >
             {[256, 512, 1024, 2048].map((v) => (
               <option key={v}>{v}</option>
             ))}
-          </select>
-          <input
+          </NativeSelect>
+          <Input
+            density="xs"
             className="short"
             aria-label="采样率 Hz"
             type="number"

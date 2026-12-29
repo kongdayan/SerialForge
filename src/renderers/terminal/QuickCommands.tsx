@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Plus, RotateCcw, X } from 'lucide-react';
-
 import { EOL, type Eol } from '../../core/protocol/eol';
 import { dispatch, useBench } from '../../stores/workbench';
+import { Button } from '../../components/ui/button';
+import { DisclosureTrigger } from '../../components/ui/disclosure';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
 
 export type QuickSlot = { name: string; mode: 'ASCII' | 'HEX'; text: string; eol?: Eol };
 const limit = 64;
@@ -49,7 +52,6 @@ function commit(slots: QuickSlot[]) {
     globalThis.localStorage.setItem(QUICK_COMMANDS_STORAGE_KEY, JSON.stringify(slots));
     unsaved = undefined;
   } catch {
-    // Keep edits live even if storage is unavailable or full.
     unsaved = slots;
   }
   listeners.forEach((notify) => notify(slots));
@@ -86,37 +88,42 @@ export function QuickCommands({ onOpenLibrary }: { onOpenLibrary?: () => void })
   }
   return (
     <div className="quick">
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>
-        快捷指令列表 <span className="text-muted">({slots.length})</span>
-      </button>
+      <DisclosureTrigger open={open} onClick={() => setOpen(!open)}>
+        快捷指令列表 <span className="text-muted-foreground">({slots.length})</span>
+      </DisclosureTrigger>
       {open && (
         <div className="quick-list">
           <div className="row">
             {onOpenLibrary && (
-              <button className="accent" onClick={onOpenLibrary}>
+              <Button variant="accent" size="xs" onClick={onOpenLibrary}>
                 从 AT 指令库导入
-              </button>
+              </Button>
             )}
-            <span className="text-muted">ASCII 可指定行尾，HEX 原样发送。回车发送当前条。</span>
+            <span className="text-muted-foreground">ASCII 可指定行尾，HEX 原样发送。回车发送当前条。</span>
           </div>
           {slots.map(({ name, mode, text, eol }, i) => {
             const canSend = !runtime.readOnly && runtime.state === 'connected' && !!text;
             return (
               <div className="row" key={i}>
-                <input
+                <Input
+                  density="xs"
+                  mono={false}
                   aria-label={'指令名称 ' + (i + 1)}
                   value={name}
                   onChange={(e) => patch(i, { name: e.target.value })}
                 />
-                <select
+                <NativeSelect
+                  density="xs"
+                  width="auto"
                   aria-label={'指令格式 ' + (i + 1)}
                   value={mode}
                   onChange={(e) => patch(i, { mode: e.target.value as QuickSlot['mode'] })}
                 >
                   <option>ASCII</option>
                   <option>HEX</option>
-                </select>
-                <input
+                </NativeSelect>
+                <Input
+                  density="xs"
                   aria-label={'指令内容 ' + (i + 1)}
                   className="font-mono"
                   value={text}
@@ -128,7 +135,9 @@ export function QuickCommands({ onOpenLibrary }: { onOpenLibrary?: () => void })
                     }
                   }}
                 />
-                <select
+                <NativeSelect
+                  density="xs"
+                  width="auto"
                   aria-label={'指令行尾 ' + (i + 1)}
                   disabled={mode === 'HEX'}
                   value={mode === 'HEX' ? 'NONE' : (eol ?? '')}
@@ -138,37 +147,41 @@ export function QuickCommands({ onOpenLibrary }: { onOpenLibrary?: () => void })
                   {Object.keys(EOL).map((key) => (
                     <option key={key}>{key}</option>
                   ))}
-                </select>
-                <button
+                </NativeSelect>
+                <Button
+                  size="xs"
                   aria-label={'发送 ' + name}
                   disabled={!canSend}
                   onClick={() => dispatch({ quick: mode, text, eol })}
                 >
                   发送
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   aria-label={'删除指令 ' + (i + 1)}
                   onClick={() => commit(slots.filter((_, j) => j !== i))}
                 >
-                  <X />
-                </button>
+                  <X aria-hidden="true" />
+                </Button>
               </div>
             );
           })}
           <div className="row">
-            <button
+            <Button
+              size="xs"
               disabled={slots.length >= limit}
               onClick={() =>
                 commit([...slots, { name: '指令 ' + (slots.length + 1), mode: 'ASCII', text: '' }])
               }
             >
-              <Plus />
+              <Plus aria-hidden="true" />
               新增指令条
-            </button>
-            <button onClick={() => commit(defaultQuickSlots.map((s) => ({ ...s })))}>
-              <RotateCcw />
+            </Button>
+            <Button size="xs" onClick={() => commit(defaultQuickSlots.map((s) => ({ ...s })))}>
+              <RotateCcw aria-hidden="true" />
               恢复默认指令
-            </button>
+            </Button>
           </div>
         </div>
       )}

@@ -8,20 +8,31 @@ import { Activity, Layers, Rows3, Pause, Play, Trash2 } from 'lucide-react';
 import { useBench, update, message } from '../../stores/workbench';
 import type { Channel } from '../../profiles/schema/openThingSchema';
 import type { RingBuffer } from '../../core/telemetry/RingBuffer';
+import { resolveTelemetryColorKey } from '../../themes/types';
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Toggle } from '../../components/ui/toggle';
+import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group';
 
 type Track = { ring: RingBuffer; index: number };
 type Point = { x: number; y: number };
+
 function palette(canvas: HTMLCanvasElement, channels: Channel[]) {
   const style = getComputedStyle(canvas);
-  const color = (name: string) => 'rgb(' + style.getPropertyValue('--sf-' + name) + ')';
+  const color = (name: string) => 'rgb(' + (style.getPropertyValue('--sf-' + name).trim() || '128 137 149') + ')';
   return {
     ink: color('ink'),
     muted: color('muted'),
     grid: color('bezel'),
     well: color('well'),
-    colors: channels.map((c) => color(c.color)),
+    font: style.getPropertyValue('--sf-font-canvas').trim() || '"SF Mono", Menlo, Consolas, monospace',
+    colors: channels.map((c, i) => color(resolveTelemetryColorKey(c.color, i))),
   };
 }
+
 function render(
   ctx: CanvasRenderingContext2D,
   tracks: Track[],
@@ -59,7 +70,7 @@ function render(
     size = 11,
     align: CanvasTextAlign = 'left',
   ) => {
-    ctx.font = size + 'px "SF Mono", Menlo, Consolas, monospace';
+    ctx.font = size + 'px ' + theme.font;
     ctx.fillStyle = color;
     ctx.textAlign = align;
     ctx.fillText(s, x, y);
@@ -170,10 +181,9 @@ function render(
   if (!tracks.some((t) => t.ring.length))
     label('等待遥测数据', (left + right) / 2, bottom / 2, theme.muted, 13, 'center');
 }
+
 export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } = {}) {
   const runtime = useBench((s) => remote ?? s.runtime);
-  // Independent clocks keep sparse measurements from creating gaps in a
-  // profile channel or changing its sampling rate for FFT analysis.
   const { channels, tracks } = useMemo(() => {
     const channels = 'profile' in runtime ? [...runtime.profile.channels] : runtime.channels;
     const tracks = channels.map((_, index) => ({ ring: runtime.ring, index }));
@@ -192,7 +202,9 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
       }
     return { channels, tracks };
   }, [runtime]);
+
   const theme = useBench((s) => s.theme);
+  const uiTheme = useBench((s) => s.uiTheme);
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
   const [overlay, setOverlay] = useState(false);
@@ -200,6 +212,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
   const [paused, setPaused] = useState(false);
   const [visibleMask, setVisibleMask] = useState(() => channels.map(() => true));
   const frozen = useRef<Track[] | null>(null);
+
   function freeze(hold: boolean) {
     const profile = runtime.freeze(hold);
     if (!profile) return null;
@@ -208,6 +221,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
       index,
     }));
   }
+
   const gpu = useRef<HTMLCanvasElement>(null);
   const windowRef = useRef<WindowData | null>(null);
   const jump = useBench((s) => (remote ? undefined : s.jump));
@@ -226,6 +240,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
     () => new TriggerEngine(mode, selected.index, edge, level),
     [mode, channel, edge, level, seconds, runtime],
   );
+
   function arm() {
     trigger.arm(selected.ring.total);
     frozen.current = freeze(false);
@@ -233,13 +248,16 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
     setMarker(undefined);
     setPaused(false);
   }
+
   useEffect(() => {
     arm();
   }, [trigger]);
+
   function pause() {
     if (paused) arm();
     else setPaused(true);
   }
+
   function move(x: number) {
     const el = canvas.current!,
       w = el.clientWidth,
@@ -254,10 +272,12 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
       const { ring, start, end, limit } = windowRef.current;
       const index = Math.min(limit - 1, ring.nearest(start + fraction * (end - start)));
       const frameId = ring.frameId(index);
-      if (!remote && frameId) update({ jump: { from: 'scope', frameId, time: ring.time(index) } });
+      if (frameId) update({ jump: { from: 'scope', frameId, time: ring.time(index) } });
     }
   }
+
   const activeIndices = channels.map((_, idx) => idx).filter((idx) => visibleMask[idx]);
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -272,6 +292,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [paused, trigger]);
+
   useEffect(() => {
     frozen.current = freeze(false);
     setChannel(0);
@@ -281,6 +302,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
       runtime.freeze(false);
     };
   }, [runtime, channels]);
+
   useEffect(() => {
     if (jump?.from !== 'console') return;
     const i = runtime.ring.findFrame(jump.frameId);
@@ -289,8 +311,10 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
     setMarker(runtime.ring.time(i));
     setPaused(true);
   }, [jump, runtime]);
+
   const renderer = useRef<WebGlScopeRenderer | undefined>(undefined);
   const dirty = useRef(true);
+
   useEffect(() => {
     const layer = gpu.current!;
     const fallback = () => {
@@ -325,7 +349,9 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
       fallback();
     };
   }, [runtime]);
+
   useEffect(() => {
+    dirty.current = true;
     if (paused) frozen.current ??= freeze(true);
     else if (armed && mode === 'Normal') frozen.current ??= freeze(true);
     else if (armed) frozen.current = freeze(false);
@@ -436,6 +462,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
     seconds,
     overlay,
     theme,
+    uiTheme,
     visibleMask,
     channels,
     trigger,
@@ -444,55 +471,75 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
     dual,
     cursors,
   ]);
+
   return (
-    <section className="scope pane">
-      <h2>
-        <Activity />
-        示波器
-        <span className="pill font-mono" data-testid="scope-backend-badge">
+    <Card as="section" className="scope">
+      <h2 className="sf-panel-header">
+        <Activity aria-hidden="true" />
+        <span>示波器</span>
+        <Badge mono data-testid="scope-backend-badge">
           {runtime.scopeBackend}
-        </span>
+        </Badge>
         <div className="channel-pills">
-          {channels.map((ch, idx) => (
-            <button
-              key={ch.id}
-              aria-label={ch.name.startsWith('通道 ') ? ch.name : '通道 ' + ch.name}
-              aria-pressed={visibleMask[idx]}
-              onClick={() =>
-                setVisibleMask((prev) => {
-                  const next = prev.map((v, i) => (i === idx ? !v : v));
-                  return next.some(Boolean) ? next : prev;
-                })
-              }
-            >
-              <span className="channel-dot" style={{ backgroundColor: `rgb(var(--sf-${ch.color}))` }} />
-              {ch.name}
-            </button>
-          ))}
+          {channels.map((ch, idx) => {
+            const colorKey = resolveTelemetryColorKey(ch.color, idx);
+            return (
+              <Toggle
+                key={ch.id}
+                size="xs"
+                aria-label={ch.name.startsWith('通道 ') ? ch.name : '通道 ' + ch.name}
+                pressed={!!visibleMask[idx]}
+                onClick={() =>
+                  setVisibleMask((prev) => {
+                    const next = prev.map((v, i) => (i === idx ? !v : v));
+                    return next.some(Boolean) ? next : prev;
+                  })
+                }
+              >
+                <span
+                  className="channel-dot"
+                  style={{ backgroundColor: `rgb(var(--sf-${colorKey}))` }}
+                />
+                {ch.name}
+              </Toggle>
+            );
+          })}
         </div>
         <span className="spacer" />
-        <div className="segment">
-          <button aria-pressed={!overlay} onClick={() => setOverlay(false)} title="分轨独立量程">
-            <Rows3 />
+        <ToggleGroup variant="segment" aria-label="波形排布">
+          <ToggleGroupItem active={!overlay} onClick={() => setOverlay(false)} title="分轨独立量程">
+            <Rows3 aria-hidden="true" />
             分轨
-          </button>
-          <button aria-pressed={overlay} onClick={() => setOverlay(true)} title="归一化叠加">
-            <Layers />
+          </ToggleGroupItem>
+          <ToggleGroupItem active={overlay} onClick={() => setOverlay(true)} title="归一化叠加">
+            <Layers aria-hidden="true" />
             叠加
-          </button>
-        </div>
-        <select aria-label="时间窗口" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <NativeSelect
+          density="xs"
+          width="auto"
+          aria-label="时间窗口"
+          value={seconds}
+          onChange={(e) => setSeconds(Number(e.target.value))}
+        >
           {[1, 5, 15, 30, 60, 120, 300].map((n) => (
             <option key={n} value={n}>
               {n} s
             </option>
           ))}
-        </select>
-        <button className={paused ? 'accent' : ''} onClick={pause} title="空格键暂停或继续">
-          {paused ? <Play /> : <Pause />}
+        </NativeSelect>
+        <Button
+          variant={paused ? 'accent' : 'secondary'}
+          size="xs"
+          onClick={pause}
+          title="空格键暂停或继续"
+        >
+          {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
           {paused ? '继续' : '暂停'}
-        </button>
-        <button
+        </Button>
+        <Button
+          size="icon-xs"
           aria-label="清空波形"
           title="清空波形"
           onClick={() => {
@@ -501,31 +548,50 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
             if (!remote) update({ jump: undefined });
           }}
         >
-          <Trash2 />
-        </button>
+          <Trash2 aria-hidden="true" />
+        </Button>
       </h2>
       <div className="row scope-tools">
-        <select aria-label="分析通道" value={channel} onChange={(e) => setChannel(+e.target.value)}>
+        <NativeSelect
+          density="xs"
+          width="auto"
+          aria-label="分析通道"
+          value={channel}
+          onChange={(e) => setChannel(+e.target.value)}
+        >
           {channels.map((ch, i) => (
             <option key={ch.id} value={i}>
               {ch.name}
             </option>
           ))}
-        </select>
-        <select aria-label="触发模式" value={mode} onChange={(e) => setMode(e.target.value as TriggerMode)}>
+        </NativeSelect>
+        <NativeSelect
+          density="xs"
+          width="auto"
+          aria-label="触发模式"
+          value={mode}
+          onChange={(e) => setMode(e.target.value as TriggerMode)}
+        >
           {['Off', 'Auto', 'Normal', 'Single'].map((v) => (
             <option key={v} value={v}>
               触发 {v}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         {mode !== 'Off' && (
           <>
-            <select aria-label="触发边沿" value={edge} onChange={(e) => setEdge(e.target.value as Edge)}>
+            <NativeSelect
+              density="xs"
+              width="auto"
+              aria-label="触发边沿"
+              value={edge}
+              onChange={(e) => setEdge(e.target.value as Edge)}
+            >
               <option value="rising">↗ 上升沿</option>
               <option value="falling">↘ 下降沿</option>
-            </select>
-            <input
+            </NativeSelect>
+            <Input
+              density="xs"
               type="number"
               step="any"
               aria-label="触发电平"
@@ -533,17 +599,19 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
               value={level}
               onChange={(e) => setLevel(+e.target.value)}
             />
-            <span className="text-amber">{armed ? '等待触发' : '已触发'}</span>
-            <button onClick={arm}>重新布防</button>
+            <span className="text-warning">{armed ? '等待触发' : '已触发'}</span>
+            <Button size="xs" onClick={arm}>
+              重新布防
+            </Button>
           </>
         )}
         <span className="spacer" />
-        <button aria-pressed={dual} onClick={() => setDual(!dual)}>
+        <Toggle size="xs" pressed={dual} onPressedChange={setDual}>
           双游标测量
-        </button>
-        <button aria-pressed={fft} onClick={() => setFft(!fft)}>
+        </Toggle>
+        <Toggle size="xs" pressed={fft} onPressedChange={setFft}>
           FFT 频谱
-        </button>
+        </Toggle>
       </div>
       {(dual || fft) && (
         <ScopeAnalysis
@@ -593,6 +661,6 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
           }}
         />
       </div>
-    </section>
+    </Card>
   );
 }

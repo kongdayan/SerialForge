@@ -1,0 +1,69 @@
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: rgb(var(--background));
+  color: rgb(var(--foreground));
+  font-family: var(--sf-font-sans);
+  font-size: var(--sf-text-base);
+  line-height: var(--sf-leading-normal);
+}
+
+* {
+  box-sizing: border-box;
+  border-color: rgb(var(--border));
+}
+
+:focus-visible {
+  outline: var(--sf-focus-width) solid rgb(var(--ring));
+  outline-offset: var(--sf-focus-offset);
+}
+
+small {
+  font-size: var(--sf-text-xs);
+}
+
+.sf-num,
+.font-mono {
+  font-family: var(--sf-font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: 'tnum' 1, 'zero' 1;
+}
+
+::-webkit-scrollbar {
+  width: var(--sf-scrollbar-width);
+  height: var(--sf-scrollbar-width);
+}
+
+::-webkit-scrollbar-track {
+  background: rgb(var(--sf-panel-bg));
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--border));
+  border-radius: var(--sf-scrollbar-radius);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--sf-subtle));
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sf-instrument-bar {
+    background-color: rgb(var(--sf-topbar-bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -2,111 +2,139 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  /* Default: Classic PuTTY / Win32 / GTK Engineering Dialog Chrome */
-  :root,
-  [data-theme='light'] {
-    color-scheme: light;
-    --sf-chassis: 214 217 222;   /* #D6D9DE — Classic PuTTY / Win32 Dialog Chassis */
-    --sf-well: 255 255 255;      /* #FFFFFF — Crisp Table / Input Data Well */
-    --sf-panel: 236 238 241;     /* #ECEEF1 — Flat Dialog Panel Surface */
-    --sf-elevated: 250 251 252;  /* #FAFBFC — Flat Control Surface */
-    --sf-bezel: 164 172 182;     /* #A4ACB6 — Sharp 1px Etched Win32/GTK Border */
-    --sf-ink: 15 18 22;          /* #0F1216 — Pure High-Contrast Ink */
-    --sf-muted: 78 86 97;        /* #4E5661 — Crisp Muted Label */
-    --sf-subtle: 128 137 149;    /* #808995 — Graticule & Divider */
-    --sf-cyan: 0 74 153;         /* #004A99 — Classic Navy Selection Accent */
-    --sf-amber: 168 78 0;        /* #A84E00 — TX / Caution Amber */
-    --sf-emerald: 16 116 48;     /* #107430 — Link Online Green */
-    --sf-vermilion: 180 22 22;   /* #B41616 — Alarm / Fault Red */
-  }
+/* Low-specificity baseline fallback tokens (overridden by :root[data-ui-theme='<id>']) */
+:root {
+  --radius: 0px;
+  --sf-radius-none: 0px;
+  --sf-radius-xs: 0px;
+  --sf-radius-sm: 0px;
+  --sf-radius-md: 0px;
+  --sf-radius-lg: 0px;
+  --sf-radius-xl: 0px;
+  --sf-radius-full: 9999px;
+  --sf-radius-panel: 0px;
+  --sf-radius-dialog: 0px;
+  --sf-radius-control: 0px;
+  --sf-radius-input: 0px;
+  --sf-radius-button: 0px;
+  --sf-radius-button-active: 0px;
+  --sf-radius-badge: 0px;
+  --sf-radius-segment: 0px;
+  --sf-radius-segment-item: 0px;
+  --sf-radius-tab: 0px;
+  --sf-radius-tab-active: 0px;
+  --sf-radius-rail-section: 0px;
 
-  /* Dark: Pure minicom / PuTTY Console Mode */
-  [data-theme='dark'] {
-    color-scheme: dark;
-    --sf-chassis: 12 15 18;      /* #0C0F12 — Pure Terminal Console Chassis */
-    --sf-well: 9 12 15;          /* #090C0F — Phosphor Black Canvas */
-    --sf-panel: 20 25 31;        /* #14191F — Flat Console Chrome */
-    --sf-elevated: 28 35 43;     /* #1C232B — Control Surface */
-    --sf-bezel: 56 66 78;        /* #38424E — Sharp 1px Frame Rule */
-    --sf-ink: 224 231 238;       /* #E0E7EE — Crisp Terminal Foreground */
-    --sf-muted: 142 153 166;     /* #8E99A6 */
-    --sf-subtle: 92 104 118;     /* #5C6876 */
-    --sf-cyan: 76 166 255;       /* #4CA6FF */
-    --sf-amber: 230 162 46;      /* #E6A22E */
-    --sf-emerald: 46 194 106;    /* #2EC26A */
-    --sf-vermilion: 238 68 68;   /* #EE4444 */
-  }
+  --sf-border-width: 1px;
+  --sf-divider-width: 4px;
+  --sf-focus-width: 2px;
+  --sf-focus-offset: 1px;
 
-  html,
-  body,
-  #root {
-    height: 100%;
-    width: 100%;
-    margin: 0;
-    padding: 0;
-  }
+  --sf-font-sans: 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sf-font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --sf-font-toolbar: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --sf-font-data: 'SF Mono', Menlo, Consolas, monospace;
+  --sf-font-canvas: 'SF Mono', Menlo, Consolas, monospace;
 
-  * {
-    box-sizing: border-box;
-    border-color: rgb(var(--sf-bezel));
-  }
-}
+  --sf-text-xs: 11px;
+  --sf-text-sm: 11.5px;
+  --sf-text-base: 12px;
+  --sf-text-title: 12.5px;
+  --sf-text-dialog-title: 13px;
 
-/* Precision tabular numerals — zero horizontal jitter under high-speed updates */
-.sf-num,
-.font-mono {
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-feature-settings: 'tnum' 1, 'zero' 1;
-}
+  --sf-weight-normal: 400;
+  --sf-weight-medium: 500;
+  --sf-weight-semibold: 600;
+  --sf-weight-title: 650;
 
-/* Clean industrial scrollbars */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
+  --sf-leading-tight: 1.25;
+  --sf-leading-normal: 1.4;
+  --sf-tracking-label: 0em;
+  --sf-tracking-title: 0em;
 
-::-webkit-scrollbar-track {
-  background: rgb(var(--sf-panel));
-}
+  --sf-icon-size: 14px;
+  --sf-icon-size-sm: 13px;
+  --sf-icon-stroke: 1.8;
 
-::-webkit-scrollbar-thumb {
-  background: rgb(var(--sf-bezel));
-  border-radius: 1px;
-}
+  --sf-shell-padding: 4px;
+  --sf-shell-gap: 0px;
+  --sf-rail-padding: 4px 5px;
+  --sf-rail-gap: 6px;
+  --sf-rail-section-padding: 6px 6px 5px;
+  --sf-panel-padding: 8px;
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--sf-subtle));
-}
+  --sf-control-height-xs: 22px;
+  --sf-control-height-sm: 24px;
+  --sf-control-height: 26px;
+  --sf-control-padding-xs: 6px;
+  --sf-control-padding-sm: 8px;
+  --sf-control-padding: 10px;
 
-/* Split-pane resizer rail */
-.sf-resizer-x {
-  width: 5px;
-  cursor: col-resize;
-  background: transparent;
-  transition: background-color 120ms ease;
-}
-.sf-resizer-x:hover,
-.sf-resizer-x[data-dragging='true'] {
-  background: rgb(var(--sf-cyan) / 0.45);
-}
+  --sf-topbar-height: 30px;
+  --sf-modulebar-height: 33px;
+  --sf-toolbar-height: 30px;
+  --sf-panel-header-height: 32px;
+  --sf-footer-height: 26px;
 
-.sf-resizer-y {
-  height: 5px;
-  cursor: row-resize;
-  background: transparent;
-  transition: background-color 120ms ease;
-}
-.sf-resizer-y:hover,
-.sf-resizer-y[data-dragging='true'] {
-  background: rgb(var(--sf-cyan) / 0.45);
-}
+  --sf-table-row-height: 29px;
+  --sf-table-cell-padding-x: 10px;
+  --sf-table-cell-padding-y: 5px;
+  --sf-log-row-height: 24px;
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+  --sf-tab-indicator-height: 2px;
+  --sf-segment-padding: 2px;
+  --sf-segment-gap: 2px;
+  --sf-scrollbar-width: 8px;
+  --sf-scrollbar-radius: 0px;
+
+  --sf-duration-instant: 0ms;
+  --sf-duration-fast: 90ms;
+  --sf-duration-normal: 120ms;
+  --sf-duration-emphasis: 150ms;
+  --sf-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --sf-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --sf-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --sf-ease-spring: cubic-bezier(0.2, 0, 0, 1);
+  --sf-press-scale: 1;
+  --sf-hover-translate-y: 0px;
+
+  --background: 214 217 222;
+  --foreground: 15 18 22;
+  --card: 236 238 241;
+  --card-foreground: 15 18 22;
+  --popover: 236 238 241;
+  --popover-foreground: 15 18 22;
+  --primary: 0 74 153;
+  --primary-foreground: 255 255 255;
+  --secondary: 250 251 252;
+  --secondary-foreground: 15 18 22;
+  --muted: 226 229 234;
+  --muted-foreground: 78 86 97;
+  --accent: 221 233 248;
+  --accent-foreground: 0 58 122;
+  --destructive: 180 22 22;
+  --destructive-foreground: 255 255 255;
+  --success: 16 116 48;
+  --success-foreground: 255 255 255;
+  --warning: 168 78 0;
+  --warning-foreground: 255 255 255;
+  --info: 0 74 153;
+  --info-foreground: 255 255 255;
+  --border: 164 172 182;
+  --input: 164 172 182;
+  --ring: 0 74 153;
+
+  --sf-chassis: 214 217 222;
+  --sf-well: 255 255 255;
+  --sf-panel: 236 238 241;
+  --sf-elevated: 250 251 252;
+  --sf-bezel: 164 172 182;
+  --sf-ink: 15 18 22;
+  --sf-muted: 78 86 97;
+  --sf-subtle: 112 121 133;
+  --sf-cyan: 0 74 153;
+  --sf-amber: 168 78 0;
+  --sf-emerald: 16 116 48;
+  --sf-vermilion: 180 22 22;
+  --sf-violet: 120 75 205;
 }

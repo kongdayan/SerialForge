@@ -13,6 +13,12 @@ import {
   useBench,
 } from '../../stores/workbench';
 import { stateLabels } from './TopInstrumentBar';
+import { RailSection } from '../../components/layout/workbench-shell';
+import { Button } from '../../components/ui/button';
+import { Checkbox, CheckboxField } from '../../components/ui/checkbox';
+import { Field, FieldSet } from '../../components/ui/field';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
 
 export function SessionSwitcher() {
   const { index, count, runtime } = useBench();
@@ -27,38 +33,47 @@ export function SessionSwitcher() {
     .map((i) => '会话 ' + (i + 1))
     .join(' ⇄ ');
   return (
-    <section className="rail-block">
+    <RailSection>
       <div className="row">
-        <select aria-label="当前会话" value={index} onChange={(e) => switchSession(+e.target.value)}>
+        <NativeSelect
+          density="xs"
+          aria-label="当前会话"
+          value={index}
+          onChange={(e) => switchSession(+e.target.value)}
+        >
           {indices.map((i) => (
             <option key={i} value={i}>
               会话 {i + 1} · {stateLabels[sessionAt(i)!.runtime.state]}
             </option>
           ))}
-        </select>
-        <button
+        </NativeSelect>
+        <Button
+          size="icon-xs"
           aria-label="新建会话"
           title="新建会话（最多 4 个）"
           disabled={count >= maxSessions}
           onClick={addSession}
         >
-          <Plus />
-        </button>
+          <Plus aria-hidden="true" />
+        </Button>
       </div>
       {count > 1 && (
         <>
           <h3>
-            <ArrowLeftRight />
-            透明桥接 A ⇄ B
+            <ArrowLeftRight aria-hidden="true" />
+            <span>透明桥接 A ⇄ B</span>
           </h3>
           {running ? (
             <>
-              <span className="text-emerald">{pair}</span>
-              <button onClick={() => bridge.stop()}>停止桥接</button>
+              <span className="text-success">{pair}</span>
+              <Button size="xs" onClick={() => bridge.stop()}>
+                停止桥接
+              </Button>
             </>
           ) : (
             <div className="row">
-              <select
+              <NativeSelect
+                density="xs"
                 aria-label="桥接目标"
                 value={effectiveTarget}
                 onChange={(e) => setTarget(+e.target.value)}
@@ -68,8 +83,9 @@ export function SessionSwitcher() {
                     会话 {i + 1}
                   </option>
                 ))}
-              </select>
-              <button
+              </NativeSelect>
+              <Button
+                size="xs"
                 disabled={
                   !other ||
                   runtime.state !== 'connected' ||
@@ -80,13 +96,15 @@ export function SessionSwitcher() {
                 onClick={() => run(async () => bridge.start(runtime, other!))}
               >
                 开始桥接
-              </button>
+              </Button>
             </div>
           )}
-          {!running && <small className="text-muted">需两个已连接的可写会话。原始字节将双向转发。</small>}
+          {!running && (
+            <small className="text-muted-foreground">需两个已连接的可写会话。原始字节将双向转发。</small>
+          )}
         </>
       )}
-    </section>
+    </RailSection>
   );
 }
 
@@ -108,10 +126,11 @@ export function TransportOptions() {
   }
   if (source === 'usb')
     return (
-      <fieldset disabled={!idle} className="rail-form">
-        <label className="rail-field">
+      <FieldSet disabled={!idle} className="rail-form">
+        <Field layout="rail">
           <span>USB 驱动</span>
-          <select
+          <NativeSelect
+            density="xs"
             value={usb.filter}
             onChange={(e) => patch(usb, { filter: e.target.value as typeof usb.filter })}
           >
@@ -121,21 +140,22 @@ export function TransportOptions() {
                 {d.label} · {d.tier}
               </option>
             ))}
-          </select>
-        </label>
+          </NativeSelect>
+        </Field>
         {driver && (
-          <small className={driver.tier === 'experimental' ? 'text-amber' : 'text-muted'}>
+          <small className={driver.tier === 'experimental' ? 'text-warning' : 'text-muted-foreground'}>
             {driver.label} · {driver.tier === 'experimental' ? '实验性 (experimental)' : driver.tier}
           </small>
         )}
-      </fieldset>
+      </FieldSet>
     );
   if (source === 'ble')
     return (
-      <fieldset disabled={!idle} className="rail-form">
-        <label className="rail-field">
+      <FieldSet disabled={!idle} className="rail-form">
+        <Field layout="rail">
           <span>BLE 配置</span>
-          <select
+          <NativeSelect
+            density="xs"
             value={b.profile}
             onChange={(e) => patch(b, { profile: e.target.value as BleOptions['profile'] })}
           >
@@ -143,22 +163,24 @@ export function TransportOptions() {
             <option value="hm10">HM-10</option>
             <option value="microchip">Microchip</option>
             <option value="custom">自定义 GATT</option>
-          </select>
-        </label>
+          </NativeSelect>
+        </Field>
         {b.profile === 'custom' &&
           (['service', 'tx', 'rx'] as const).map((key) => (
-            <label key={key} className="rail-field">
+            <Field key={key} layout="rail">
               <span>{key.toUpperCase()} UUID</span>
-              <input
+              <Input
+                density="xs"
                 placeholder="16 / 128 bit"
                 value={b[key]}
                 onChange={(e) => patch(b, { [key]: e.target.value })}
               />
-            </label>
+            </Field>
           ))}
-        <label className="rail-field">
+        <Field layout="rail">
           <span>写入分片</span>
-          <select
+          <NativeSelect
+            density="xs"
             value={b.configuredChunkBytes}
             onChange={(e) =>
               patch(b, { configuredChunkBytes: +e.target.value as BleOptions['configuredChunkBytes'] })
@@ -169,47 +191,48 @@ export function TransportOptions() {
                 {size} B{size === 20 ? ' · 推荐' : ''}
               </option>
             ))}
-          </select>
-        </label>
-      </fieldset>
+          </NativeSelect>
+        </Field>
+      </FieldSet>
     );
   if (source === 'websocket')
     return (
-      <fieldset disabled={!idle} className="rail-form">
-        <label className="rail-field">
+      <FieldSet disabled={!idle} className="rail-form">
+        <Field layout="rail">
           <span>桥接地址</span>
-          <input type="url" value={w.url} onChange={(e) => patch(w, { url: e.target.value })} />
-        </label>
-        <label className="rail-field">
+          <Input density="xs" type="url" value={w.url} onChange={(e) => patch(w, { url: e.target.value })} />
+        </Field>
+        <Field layout="rail">
           <span>桥接协议</span>
-          <select
+          <NativeSelect
+            density="xs"
             value={w.protocol}
             onChange={(e) => patch(w, { protocol: e.target.value as typeof w.protocol })}
           >
             <option value="sforge-v1">sforge-v1</option>
             <option value="raw">Raw Binary</option>
-          </select>
-        </label>
+          </NativeSelect>
+        </Field>
         {w.protocol === 'sforge-v1' && (
-          <label className="rail-field">
+          <Field layout="rail">
             <span>配对 Token</span>
-            <input
+            <Input
+              density="xs"
               autoComplete="off"
               type="password"
               value={w.token}
               onChange={(e) => patch(w, { token: e.target.value })}
             />
-          </label>
+          </Field>
         )}
-        <label className="row">
-          <input
-            type="checkbox"
+        <CheckboxField>
+          <Checkbox
             checked={w.readOnly}
             onChange={(e) => patch(w, { readOnly: e.target.checked })}
           />
           只读旁听
-        </label>
-      </fieldset>
+        </CheckboxField>
+      </FieldSet>
     );
   return null;
 }

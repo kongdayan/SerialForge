@@ -17,16 +17,27 @@ import {
   sampleValue,
   txSource,
 } from './firmware';
+import { Button } from '../../components/ui/button';
+import { CodeBlock } from '../../components/ui/code-block';
+import { DialogBody } from '../../components/ui/dialog';
+import { Field } from '../../components/ui/field';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Textarea } from '../../components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group';
 
 const engine = new ProtocolTemplateEngine();
+
 function changeItem(profile: OpenThingProfile, item: Item) {
   return 'access' in item
     ? { ...profile, attributes: profile.attributes.map((a) => (a.id === item.id ? item : a)) }
     : { ...profile, actions: profile.actions.map((a) => (a.id === item.id ? item : a)) };
 }
+
 function close() {
   update({ playground: false, binding: undefined });
 }
+
 export function BindAttributeModal() {
   const { binding, profile } = useBench();
   const [id, setId] = useState(binding?.id ?? '');
@@ -47,31 +58,31 @@ export function BindAttributeModal() {
   }
   return (
     <Modal close={close} title="绑定属性" compact>
-      <section className="space-y-3 p-4">
-        <pre>{binding.line}</pre>
-        <label>
-          目标属性
-          <select value={item?.id} onChange={(e) => setId(e.target.value)}>
+      <DialogBody className="space-y-3">
+        <CodeBlock>{binding.line}</CodeBlock>
+        <Field>
+          <span>目标属性</span>
+          <NativeSelect value={item?.id} onChange={(e) => setId(e.target.value)}>
             {profile.attributes.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.id} · {a.name}
               </option>
             ))}
-          </select>
-        </label>
-        <label>
-          RX 响应模板
-          <textarea
+          </NativeSelect>
+        </Field>
+        <Field>
+          <span>RX 响应模板</span>
+          <Textarea
             rows={3}
             maxLength={4096}
             value={template}
             onChange={(e) => setTemplate(e.target.value)}
           />
-        </label>
+        </Field>
         <div className="row justify-between">
-          <span className="text-vermilion">{error}</span>
-          <button
-            className="primary"
+          <span className="text-destructive">{error}</span>
+          <Button
+            variant="default"
             disabled={!!error || !item}
             onClick={() => {
               if (item)
@@ -82,9 +93,9 @@ export function BindAttributeModal() {
             }}
           >
             保存绑定
-          </button>
+          </Button>
         </div>
-      </section>
+      </DialogBody>
     </Modal>
   );
 }
@@ -108,7 +119,9 @@ export function simulateRx(profile: OpenThingProfile, item: Item, text: string, 
   }
   return { status: 'Unmatched', captures };
 }
+
 const names = { response: '响应', success: '确认', error: '错误', unsolicited: '主动上报' };
+
 function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }) {
   const { profile, templates } = useBench();
   const [tx, setTx] = useState(txSource(profile, item, op));
@@ -154,45 +167,50 @@ function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }
     <>
       <div className="lab-grid">
         <section>
-          <h3 className="text-amber">
+          <h3 className="text-warning">
             TX · {profile.dialect.toUpperCase()} / {profile.encoding}{' '}
             {profile.dialect === 'hex' ? '' : profile.eol}
           </h3>
-          <label>
-            发送模板
-            <textarea maxLength={4096} rows={3} value={tx} onChange={(e) => setTx(e.target.value)} />
-          </label>
-          <button onClick={() => setTx(shared)}>使用方言模板</button>
+          <Field>
+            <span>发送模板</span>
+            <Textarea maxLength={4096} rows={3} value={tx} onChange={(e) => setTx(e.target.value)} />
+          </Field>
+          <div>
+            <Button size="sm" onClick={() => setTx(shared)}>
+              使用方言模板
+            </Button>
+          </div>
           {op === 'set' && (
-            <label>
-              测试草稿{'fields' in item && item.fields ? ' (JSON)' : ''}
-              <input
+            <Field>
+              <span>测试草稿{'fields' in item && item.fields ? ' (JSON)' : ''}</span>
+              <Input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 type={'fields' in item && item.fields?.some((f) => f.secret) ? 'password' : 'text'}
               />
-            </label>
+            </Field>
           )}
           {packet && (
             <>
               <div className="row justify-between">
-                冻结预览 <b className="text-amber">{packet.byteLength} B</b>
+                <span>冻结预览</span>
+                <b className="text-warning">{packet.byteLength} B</b>
               </div>
-              <pre>{JSON.stringify(packet.redactedPreviewText)}</pre>
-              <pre className="text-amber">
+              <CodeBlock>{JSON.stringify(packet.redactedPreviewText)}</CodeBlock>
+              <CodeBlock className="text-warning">
                 HEX　
                 {packet.previewText === packet.redactedPreviewText ? packet.hexPreview : '敏感字段已隐藏'}
-              </pre>
+              </CodeBlock>
             </>
           )}
-          <small className="text-muted">测试使用 seq = 1。所有操作仅在本地模拟。</small>
+          <small className="text-muted-foreground">测试使用 seq = 1。所有操作仅在本地模拟。</small>
         </section>
         <section>
-          <h3 className="text-cyan">RX · 匹配与事务</h3>
+          <h3 className="text-primary">RX · 匹配与事务</h3>
           {(['response', 'success', 'error', 'unsolicited'] as const).map((name) => (
-            <label className="row" key={name}>
+            <Field layout="inline" key={name}>
               <span>{names[name]}</span>
-              <input
+              <Input
                 placeholder={
                   name === 'success' ? 'OK' : name === 'error' ? 'ERROR:{{rest:reason}}' : '使用内置解析'
                 }
@@ -200,41 +218,44 @@ function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }
                 value={rx[name] ?? ''}
                 onChange={(e) => setRx({ ...rx, [name]: e.target.value || undefined })}
               />
-            </label>
+            </Field>
           ))}
-          <label className="row">
+          <Field layout="inline">
             <span>完成条件</span>
-            <select value={completion} onChange={(e) => setCompletion(e.target.value as typeof completion)}>
+            <NativeSelect
+              value={completion}
+              onChange={(e) => setCompletion(e.target.value as typeof completion)}
+            >
               {['value-and-ack', 'ack-only', 'value-only'].map((k) => (
                 <option key={k}>{k}</option>
               ))}
-            </select>
-          </label>
-          <label>
-            模拟 RX 回包
-            <textarea rows={3} maxLength={65536} value={reply} onChange={(e) => setReply(e.target.value)} />
-          </label>
+            </NativeSelect>
+          </Field>
+          <Field>
+            <span>模拟 RX 回包</span>
+            <Textarea rows={3} maxLength={65536} value={reply} onChange={(e) => setReply(e.target.value)} />
+          </Field>
           {simulation && (
-            <pre
+            <CodeBlock
               role="status"
               className={
                 simulation.status === 'Error'
-                  ? 'text-vermilion'
+                  ? 'text-destructive'
                   : simulation.status === 'Unmatched'
-                    ? 'text-amber'
-                    : 'text-emerald'
+                    ? 'text-warning'
+                    : 'text-success'
               }
             >
               {simulation.status}　{JSON.stringify(simulation.captures)}
-            </pre>
+            </CodeBlock>
           )}
         </section>
       </div>
-      <div className="row p-4 border-t border-bezel">
-        <span className="text-vermilion">{error}</span>
+      <div className="row p-4 border-t border-border">
+        <span className="text-destructive">{error}</span>
         <span className="spacer" />
-        <button
-          className="primary"
+        <Button
+          variant="default"
           disabled={!!error}
           onClick={() => {
             configure({ profile: next });
@@ -242,7 +263,7 @@ function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }
           }}
         >
           保存模板
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -254,15 +275,16 @@ function ExportTab({ file, profile }: { file: string; profile: OpenThingProfile 
   try {
     text = file.endsWith('.h') ? protocolHeader(profile) : protocolMarkdown(profile);
   } catch (e) {
-    return <p className="p-4 text-vermilion">{String(e)}</p>;
+    return <p className="p-4 text-destructive">{String(e)}</p>;
   }
   return (
     <section className="p-4 space-y-3">
       <div className="row">
-        当前配置 · {profile.dialect.toUpperCase()}
+        <span>当前配置 · {profile.dialect.toUpperCase()}</span>
         <span className="spacer" />
-        {feedback}
-        <button
+        <span>{feedback}</span>
+        <Button
+          size="sm"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(text);
@@ -272,18 +294,19 @@ function ExportTab({ file, profile }: { file: string; profile: OpenThingProfile 
             }
           }}
         >
-          <Copy />
+          <Copy aria-hidden="true" />
           复制
-        </button>
-        <button className="accent" onClick={() => download(file, text)}>
-          <Download />
+        </Button>
+        <Button variant="accent" size="sm" onClick={() => download(file, text)}>
+          <Download aria-hidden="true" />
           下载
-        </button>
+        </Button>
       </div>
-      <pre className="lab-export">{text}</pre>
+      <CodeBlock className="lab-export">{text}</CodeBlock>
     </section>
   );
 }
+
 export function ProtocolPlaygroundModal() {
   const { profile, selection } = useBench();
   const options = [...profile.attributes, ...profile.actions].flatMap((item) =>
@@ -295,26 +318,34 @@ export function ProtocolPlaygroundModal() {
   return (
     <Modal close={close} title="协议测试与代码生成">
       <div className="lab-tabs row p-3">
-        {['收发测试', 'PROTOCOL.md', 'serialforge_protocol.h'].map((name) => (
-          <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
-            {name}
-          </button>
-        ))}
+        <ToggleGroup variant="segment" aria-label="实验室视图">
+          {['收发测试', 'PROTOCOL.md', 'serialforge_protocol.h'].map((name) => (
+            <ToggleGroupItem key={name} active={tab === name} onClick={() => setTab(name)}>
+              {name}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
         <span className="spacer" />
         {tab === '收发测试' && (
-          <select aria-label="测试指令" value={selected?.key} onChange={(e) => setKey(e.target.value)}>
+          <NativeSelect
+            density="sm"
+            width="auto"
+            aria-label="测试指令"
+            value={selected?.key}
+            onChange={(e) => setKey(e.target.value)}
+          >
             {options.map((o) => (
               <option key={o.key} value={o.key}>
                 {o.op.toUpperCase()} · {o.item.id} · {o.item.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </div>
       {selected ? (
         <LabEditor key={selected.key} item={selected.item} op={selected.op} tab={tab} />
       ) : (
-        <p>当前配置没有指令</p>
+        <p className="p-4 text-muted-foreground">当前配置没有指令</p>
       )}
     </Modal>
   );

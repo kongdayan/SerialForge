@@ -3,8 +3,15 @@ import { activeShare } from '../../core/tailcat/TailcatShareHost';
 import { FactoryQcModal } from '../automation/FactoryQcModal';
 import { CapabilityDiagnosticsModal } from './CapabilityDiagnosticsModal';
 import { useState } from 'react';
-import { Sun, Moon, ClipboardCheck, ScanLine, Code, Download, Share2 } from 'lucide-react';
+import { ClipboardCheck, ScanLine, Code, Download, Share2 } from 'lucide-react';
 import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
+import { ConnectionStatus, InstrumentBar, ProductBrand } from '../../components/layout/instrument-bar';
+import { AppearanceSwitcher } from '../../components/layout/appearance-switcher';
+import { Alert } from '../../components/ui/alert';
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { StatusDot } from '../../components/ui/status-dot';
+import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group';
 
 export const stateLabels = {
   connected: '已连接',
@@ -13,70 +20,65 @@ export const stateLabels = {
   disconnected: '未连接',
   fault: '连接异常',
 };
+
 function rate(value: number) {
   return value >= 1024 ? (value / 1024).toFixed(1) + ' KB/s' : value + ' B/s';
 }
+
 export function TopInstrumentBar() {
   const [tool, setTool] = useState<'script' | 'diagnostics' | 'share'>();
   const close = () => setTool(undefined);
 
-  const { runtime, theme, index, count } = useBench();
+  const { runtime, index, count } = useBench();
   useRefresh(200);
   const m = runtime.metrics;
   const live = activeShare?.stage === 'active' ? activeShare : undefined;
+
   return (
     <>
-      <header className="top font-mono">
+      <InstrumentBar>
         {bridge.diagnostic && (
-          <div role="alert" className="alert">
-            {bridge.diagnostic}
-            <button onClick={() => bridge.stop()}>知道了</button>
-          </div>
+          <Alert floating variant="warning">
+            <span>{bridge.diagnostic}</span>
+            <Button variant="secondary" size="xs" onClick={() => bridge.stop()}>
+              知道了
+            </Button>
+          </Alert>
         )}
-        <div className="brand">
-          SerialForge
-          <span className="brand-sub">SERIAL/CONSOLE</span>
-        </div>
+        <ProductBrand />
         {count > 1 && (
-          <div className="segment top-seg" role="group" aria-label="多会话切换">
+          <ToggleGroup variant="topbar" aria-label="多会话切换">
             {Array.from({ length: count }, (_, i) => {
               const st = sessionAt(i)?.runtime.state ?? 'disconnected';
               return (
-                <button
+                <ToggleGroupItem
                   key={i}
                   aria-label={'切换至会话 ' + (i + 1)}
-                  aria-pressed={i === index}
+                  active={i === index}
                   onClick={() => switchSession(i)}
                 >
-                  <span
-                    className="channel-dot"
-                    style={{
-                      backgroundColor:
-                        st === 'connected' ? '#2EA043' : st === 'fault' ? '#F85149' : '#8B949E',
-                    }}
+                  <StatusDot
+                    tone={st === 'connected' ? 'online' : st === 'fault' ? 'fault' : 'idle'}
                   />
                   S{i + 1}
-                </button>
+                </ToggleGroupItem>
               );
             })}
-          </div>
+          </ToggleGroup>
         )}
-        <div className={'link-state ' + runtime.state}>
-          <i />
-          {stateLabels[runtime.state]}
-        </div>
+        <ConnectionStatus state={runtime.state} label={stateLabels[runtime.state]} />
         <span className="top-meta sf-num" data-testid="active-transport-badge">
           S{index + 1} · {runtime.transport.label} · 会话代次 #{runtime.sessionEpoch}
         </span>
         {runtime.cycling && (
-          <button className="top-warn" onClick={() => runtime.stopCycle()}>
+          <Button variant="warning" size="xs" onClick={() => runtime.stopCycle()}>
             停止定时发送
-          </button>
+          </Button>
         )}
         {bridge.state === 'running' && (
-          <span className="top-bridge" data-testid="active-bridge-badge">
+          <Badge tone="live" data-testid="active-bridge-badge">
             [桥接运行中]
-          </span>
+          </Badge>
         )}
         <div className="meters sf-num">
           <span>
@@ -99,67 +101,68 @@ export function TopInstrumentBar() {
           </span>
         </div>
         <div className="spacer" />
-        <button
-          className="top-btn"
+        <Button
+          variant="toolbar"
+          size="xs"
           aria-label="自动脚本"
           title="自动化串口测试脚本"
           onClick={() => setTool('script')}
         >
-          <ClipboardCheck />
+          <ClipboardCheck aria-hidden="true" />
           <span>自动脚本</span>
-        </button>
-        <button
-          className={live ? 'top-btn tc-live' : 'top-btn'}
+        </Button>
+        <Button
+          variant="toolbar"
+          size="xs"
+          className={live ? 'tc-live' : undefined}
           title="实时分享"
           aria-label={live ? undefined : '实时分享'}
           onClick={() => setTool('share')}
         >
-          <Share2 />
-          <span>{live ? '分享中 · S' + (live.slotIndex + 1) + ' (' + live.online + '/3)' : '实时分享'}</span>
-        </button>
-        <button
-          className="top-btn"
+          <Share2 aria-hidden="true" />
+          <span>
+            {live ? '分享中 · S' + (live.slotIndex + 1) + ' (' + live.online + '/3)' : '实时分享'}
+          </span>
+        </Button>
+        <Button
+          variant="toolbar"
+          size="xs"
           aria-label="能力诊断"
           title="能力诊断"
           onClick={() => setTool('diagnostics')}
         >
-          <ScanLine />
+          <ScanLine aria-hidden="true" />
           <span>能力诊断</span>
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="toolbar"
+          size="xs"
           aria-label="打开协议实验室"
           title="协议测试与代码生成 (⌘K / Ctrl+K)"
-          className="top-btn"
           onClick={() => update({ playground: true })}
         >
-          <Code />
+          <Code aria-hidden="true" />
           <span>协议与代码生成</span>
-        </button>
-        <a
-          className="offline top-btn"
-          aria-label="下载离线版"
-          title="下载离线版"
-          href={
-            location.protocol === 'file:'
-              ? location.href
-              : import.meta.env.DEV
-                ? './dist/serialforge-offline.html'
-                : './serialforge-offline.html'
-          }
-          download="serialforge-offline.html"
-        >
-          <Download />
-          <span>下载离线版</span>
-        </a>
-        <button
-          aria-label="切换主题"
-          title={theme === 'light' ? '切换深色 minicom 模式' : '切换浅色 PuTTY 面板模式'}
-          className="top-btn"
-          onClick={() => update({ theme: theme === 'dark' ? 'light' : 'dark' })}
-        >
-          {theme === 'dark' ? <Sun /> : <Moon />}
-        </button>
-      </header>
+        </Button>
+        <Button variant="toolbar" size="xs" asChild className="offline">
+          <a
+            aria-label="下载离线版"
+            title="下载离线版"
+            href={
+              location.protocol === 'file:'
+                ? location.href
+                : import.meta.env.DEV
+                  ? './dist/serialforge-offline.html'
+                  : './serialforge-offline.html'
+            }
+            download="serialforge-offline.html"
+          >
+            <Download aria-hidden="true" />
+            <span>下载离线版</span>
+          </a>
+        </Button>
+        <AppearanceSwitcher />
+      </InstrumentBar>
       {tool === 'share' && <LiveShareModal close={close} />}
       {tool === 'script' && <FactoryQcModal close={close} />}
       {tool === 'diagnostics' && <CapabilityDiagnosticsModal close={close} />}

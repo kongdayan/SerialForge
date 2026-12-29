@@ -4,6 +4,13 @@ import { Cable, Unplug, Plug, RefreshCw, SlidersHorizontal, Radio, RotateCcw } f
 import { useEffect, useState } from 'react';
 import { changeSource, pollAll, run, update, useBench, useRefresh, type Source } from '../../stores/workbench';
 import type { SerialOpenOptions } from '../../core/transport/types';
+import { Rail, RailSection } from '../../components/layout/workbench-shell';
+import { Button } from '../../components/ui/button';
+import { Field, FieldSet } from '../../components/ui/field';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Progress } from '../../components/ui/progress';
+import { Toggle } from '../../components/ui/toggle';
 
 function SerialOptions({ connected }: { connected: boolean }) {
   const {
@@ -24,10 +31,11 @@ function SerialOptions({ connected }: { connected: boolean }) {
   const patch = (changes: Partial<SerialOpenOptions>) => update({ settings: { ...settings, ...changes } });
   return (
     <>
-      <fieldset disabled={runtime.state !== 'disconnected'} className="rail-form">
-        <label className="rail-field">
+      <FieldSet disabled={runtime.state !== 'disconnected'} className="rail-form">
+        <Field layout="rail">
           <span>波特率</span>
-          <input
+          <Input
+            density="xs"
             type="number"
             min="1"
             max="12000000"
@@ -35,7 +43,7 @@ function SerialOptions({ connected }: { connected: boolean }) {
             value={settings.baudRate || ''}
             onChange={(e) => patch({ baudRate: +e.target.value })}
           />
-        </label>
+        </Field>
         <datalist id="baud">
           {[9600, 38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000, 12000000].map((n) => (
             <option key={n}>{n}</option>
@@ -44,9 +52,10 @@ function SerialOptions({ connected }: { connected: boolean }) {
         <div className="rail-pair-grid">
           {(['dataBits', 'stopBits', 'parity', 'flowControl'] as const).map((key, i) =>
             !native && key === 'flowControl' && source === 'usb' ? null : (
-              <label key={key} className="rail-pair">
+              <Field key={key} layout="pair">
                 <span>{['数据位', '停止位', '校验', '流控'][i]}</span>
-                <select
+                <NativeSelect
+                  density="xs"
                   value={settings[key]}
                   onChange={(e) =>
                     patch({ [key]: typeof settings[key] === 'number' ? +e.target.value : e.target.value })
@@ -57,34 +66,36 @@ function SerialOptions({ connected }: { connected: boolean }) {
                       {v}
                     </option>
                   ))}
-                </select>
-              </label>
+                </NativeSelect>
+              </Field>
             ),
           )}
         </div>
         {native && (
-          <label className="rail-field">
+          <Field layout="rail">
             <span>接收缓冲区</span>
-            <select
+            <NativeSelect
+              density="xs"
               value={settings.bufferSize}
               onChange={(e) => patch({ bufferSize: +e.target.value })}
             >
               <option value={1048576}>1 MiB (自动回退)</option>
               <option value={65536}>64 KiB</option>
-            </select>
-          </label>
+            </NativeSelect>
+          </Field>
         )}
-      </fieldset>
+      </FieldSet>
       <div className="row rail-tight-row">
         {(['dtr', 'rts', 'brk'] as const).map((k) =>
           source === 'usb' && k === 'brk' ? null : (
-            <button
+            <Toggle
               key={k}
+              size="xs"
               className="flex-1"
               disabled={
                 !connected || !runtime.transport.capabilities.canControlSignals || (hardware && k === 'rts')
               }
-              aria-pressed={connected && signals[k]}
+              pressed={connected && signals[k]}
               onClick={() =>
                 run(async () => {
                   const next = { ...signals, [k]: !signals[k] };
@@ -94,13 +105,14 @@ function SerialOptions({ connected }: { connected: boolean }) {
               }
             >
               {k === 'brk' ? 'Break' : k.toUpperCase()}
-            </button>
+            </Toggle>
           ),
         )}
       </div>
       {native && (
         <div className="row rail-tight-row">
-          <button
+          <Button
+            size="xs"
             className="flex-1"
             disabled={!connected}
             onClick={() =>
@@ -111,13 +123,13 @@ function SerialOptions({ connected }: { connected: boolean }) {
               })
             }
           >
-            <RotateCcw />
+            <RotateCcw aria-hidden="true" />
             DTR 脉冲
-          </button>
+          </Button>
         </div>
       )}
       {native && connected && (
-        <small className="text-muted">
+        <small className="text-muted-foreground">
           {serial.label} · {serial.openOptions.bufferSize / 1024} KiB
         </small>
       )}
@@ -152,144 +164,144 @@ export function LeftRail() {
   }, [idle, pendingBaudRate, runtime, settings]);
   const { parseErrors, droppedSamples, crcErrors, memoryBudgetUsedBytes, memoryBudgetLimitBytes } =
     runtime.metrics;
+
   return (
-    <aside className="rail pane">
-      <h2>
-        <Cable />
-        串口与连接
-      </h2>
-      <div className="rail-body">
-        <SessionSwitcher />
-        <section className="rail-block">
-          <label className="rail-field">
-            <span>传输方式</span>
-            <select
-              disabled={busy || runtime.state === 'fault'}
-              value={source}
-              onChange={(e) => changeSource(e.target.value as Source)}
-            >
-              <option value="serial">Web Serial (物理串口)</option>
-              <option value="simulator">
-                {runtime.profile.enabledDemuxers.includes('justfloat')
-                  ? '内置设备仿真源 (50 kHz)'
-                  : '内置设备仿真源 (100Hz)'}
-              </option>
-              <option value="usb">WebUSB (OTG免驱)</option>
-              <option value="ble">蓝牙串口 (BLE)</option>
-              <option value="websocket">WebSocket 远程串口</option>
-              <option value="replay">录波文件回放</option>
-            </select>
-          </label>
-          {source === 'replay' && <ReplayControls />}
-          <TransportOptions />
-          {(source === 'serial' ||
-            source === 'usb' ||
-            (source === 'websocket' &&
-              websocket.options.protocol === 'sforge-v1' &&
-              !websocket.readOnly)) && <SerialOptions key={runtime.sessionEpoch} connected={connected} />}
-          <button
-            className={(idle ? 'primary' : 'unplug') + ' connect-btn'}
-            disabled={busy}
-            onClick={() =>
-              run(() => {
-                if (!idle) return runtime.disconnect();
-                update({ signals: { dtr: false, rts: false, brk: false } });
-                return runtime.connect(source === 'usb' ? { ...settings, flowControl: 'none' } : settings);
-              })
-            }
+    <Rail title="串口与连接" icon={<Cable aria-hidden="true" />}>
+      <SessionSwitcher />
+      <RailSection>
+        <Field layout="rail">
+          <span>传输方式</span>
+          <NativeSelect
+            density="xs"
+            disabled={busy || runtime.state === 'fault'}
+            value={source}
+            onChange={(e) => changeSource(e.target.value as Source)}
           >
-            {idle ? <Plug /> : <Unplug />}
-            {busy
-              ? '请稍候'
-              : idle
-                ? source === 'replay'
-                  ? '载入回放'
-                  : '连接设备'
-                : runtime.state === 'fault'
-                  ? '关闭故障端口'
-                  : '断开连接'}
-          </button>
-          {runtime.state === 'fault' && <div className="text-vermilion">{runtime.lastError}</div>}
-        </section>
+            <option value="serial">Web Serial (物理串口)</option>
+            <option value="simulator">
+              {runtime.profile.enabledDemuxers.includes('justfloat')
+                ? '内置设备仿真源 (50 kHz)'
+                : '内置设备仿真源 (100Hz)'}
+            </option>
+            <option value="usb">WebUSB (OTG免驱)</option>
+            <option value="ble">蓝牙串口 (BLE)</option>
+            <option value="websocket">WebSocket 远程串口</option>
+            <option value="replay">录波文件回放</option>
+          </NativeSelect>
+        </Field>
+        {source === 'replay' && <ReplayControls />}
+        <TransportOptions />
+        {(source === 'serial' ||
+          source === 'usb' ||
+          (source === 'websocket' &&
+            websocket.options.protocol === 'sforge-v1' &&
+            !websocket.readOnly)) && <SerialOptions key={runtime.sessionEpoch} connected={connected} />}
+        <Button
+          variant={idle ? 'default' : 'destructive-outline'}
+          size="default"
+          className="connect-btn"
+          disabled={busy}
+          onClick={() =>
+            run(() => {
+              if (!idle) return runtime.disconnect();
+              update({ signals: { dtr: false, rts: false, brk: false } });
+              return runtime.connect(source === 'usb' ? { ...settings, flowControl: 'none' } : settings);
+            })
+          }
+        >
+          {idle ? <Plug aria-hidden="true" /> : <Unplug aria-hidden="true" />}
+          {busy
+            ? '请稍候'
+            : idle
+              ? source === 'replay'
+                ? '载入回放'
+                : '连接设备'
+              : runtime.state === 'fault'
+                ? '关闭故障端口'
+                : '断开连接'}
+        </Button>
+        {runtime.state === 'fault' && <div className="text-destructive">{runtime.lastError}</div>}
+      </RailSection>
 
-        <section className="rail-block byte-counts">
+      <RailSection className="byte-counts">
+        <h3>
+          <Radio aria-hidden="true" />
+          <span>收发与链路诊断</span>
+          <span className="spacer" />
+          <Button
+            size="xs"
+            onClick={() => {
+              runtime.resetByteCounts();
+              refresh((n) => n + 1);
+            }}
+          >
+            计数清零
+          </Button>
+        </h3>
+        <div className="byte-grid">
+          <div className="byte-box">
+            <b className="text-cyan">RX</b>
+            <output aria-label="RX 累计字节">{runtime.rxBytes}</output>
+          </div>
+          <div className="byte-box">
+            <b className="text-amber">TX</b>
+            <output aria-label="TX 累计字节">{runtime.txBytes}</output>
+          </div>
+        </div>
+        <div className="diag-grid sf-num font-mono">
+          <span>
+            解析错误 <b className={parseErrors ? 'text-destructive' : ''}>{parseErrors}</b>
+          </span>
+          <span>
+            CRC <b className={crcErrors ? 'text-destructive' : ''}>{crcErrors}</b>
+          </span>
+          <span>
+            丢失采样 <b className={droppedSamples ? 'text-destructive' : ''}>{droppedSamples}</b>
+          </span>
+          <span>
+            缓冲{' '}
+            <b>
+              {(memoryBudgetUsedBytes / 1048576).toFixed(1)}/{memoryBudgetLimitBytes / 1048576}M
+            </b>
+          </span>
+        </div>
+        <Progress max={memoryBudgetLimitBytes} value={memoryBudgetUsedBytes} />
+      </RailSection>
+
+      {source !== 'replay' && <ProtocolOptions />}
+
+      {!runtime.readOnly && (
+        <RailSection>
           <h3>
-            <Radio />
-            收发与链路诊断
-            <span className="spacer" />
-            <button
-              onClick={() => {
-                runtime.resetByteCounts();
-                refresh((n) => n + 1);
-              }}
-            >
-              计数清零
-            </button>
+            <SlidersHorizontal aria-hidden="true" />
+            <span>请求控制</span>
           </h3>
-          <div className="byte-grid">
-            <div className="byte-box">
-              <b className="text-cyan">RX</b>
-              <output aria-label="RX 累计字节">{runtime.rxBytes}</output>
-            </div>
-            <div className="byte-box">
-              <b className="text-amber">TX</b>
-              <output aria-label="TX 累计字节">{runtime.txBytes}</output>
-            </div>
+          <div className="poll-grid">
+            <label htmlFor="sf-frame-delay" className="truncate text-muted-foreground">
+              帧间隔 (ms)
+            </label>
+            <Input
+              id="sf-frame-delay"
+              density="xs"
+              type="number"
+              min="0"
+              max="5000"
+              defaultValue={runtime.interFrameDelayMs}
+              key={source}
+              onChange={(e) => {
+                runtime.interFrameDelayMs = Math.min(5000, Math.max(0, +e.target.value));
+              }}
+            />
+            <Button size="xs" disabled={!connected} onClick={pollAll}>
+              <RefreshCw aria-hidden="true" />
+              全部读取
+            </Button>
+            <PollControls />
           </div>
-          <div className="diag-grid sf-num font-mono">
-            <span>
-              解析错误 <b className={parseErrors ? 'text-vermilion' : ''}>{parseErrors}</b>
-            </span>
-            <span>
-              CRC <b className={crcErrors ? 'text-vermilion' : ''}>{crcErrors}</b>
-            </span>
-            <span>
-              丢失采样 <b className={droppedSamples ? 'text-vermilion' : ''}>{droppedSamples}</b>
-            </span>
-            <span>
-              缓冲{' '}
-              <b>
-                {(memoryBudgetUsedBytes / 1048576).toFixed(1)}/{memoryBudgetLimitBytes / 1048576}M
-              </b>
-            </span>
-          </div>
-          <progress className="w-full" max={memoryBudgetLimitBytes} value={memoryBudgetUsedBytes} />
-        </section>
+        </RailSection>
+      )}
 
-        {source !== 'replay' && <ProtocolOptions />}
-
-        {!runtime.readOnly && (
-          <section className="rail-block">
-            <h3>
-              <SlidersHorizontal />
-              请求控制
-            </h3>
-            <div className="poll-grid">
-              <label htmlFor="sf-frame-delay" className="truncate">
-                帧间隔 (ms)
-              </label>
-              <input
-                id="sf-frame-delay"
-                type="number"
-                min="0"
-                max="5000"
-                defaultValue={runtime.interFrameDelayMs}
-                key={source}
-                onChange={(e) => {
-                  runtime.interFrameDelayMs = Math.min(5000, Math.max(0, +e.target.value));
-                }}
-              />
-              <button disabled={!connected} onClick={pollAll}>
-                <RefreshCw />
-                全部读取
-              </button>
-              <PollControls />
-            </div>
-          </section>
-        )}
-
-        <RecordControls key={source} />
-      </div>
-    </aside>
+      <RecordControls key={source} />
+    </Rail>
   );
 }

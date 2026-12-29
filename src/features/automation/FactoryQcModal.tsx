@@ -3,14 +3,21 @@ import { Modal } from '../Modal';
 import { useBench } from '../../stores/workbench';
 import { download } from '../files';
 import { QcRunner, standardQc, exportQc, type Report } from './QcRunner';
+import { Button } from '../../components/ui/button';
+import { CodeBlock } from '../../components/ui/code-block';
+import { DialogBody } from '../../components/ui/dialog';
+import { Field } from '../../components/ui/field';
+import { Textarea } from '../../components/ui/textarea';
 
 const preset = JSON.stringify(standardQc, null, 2);
+
 export function FactoryQcModal({ close }: { close: () => void }) {
   const runtime = useBench((s) => s.runtime);
   const [text, setText] = useState(preset);
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState<AbortController>();
   const [error, setError] = useState('');
+
   async function start() {
     const controller = new AbortController();
     setBusy(controller);
@@ -30,6 +37,7 @@ export function FactoryQcModal({ close }: { close: () => void }) {
       setBusy(undefined);
     }
   }
+
   return (
     <Modal
       title="自动化串口测试脚本"
@@ -37,24 +45,25 @@ export function FactoryQcModal({ close }: { close: () => void }) {
         if (!busy) close();
       }}
     >
-      <section className="rail-block">
-        <button disabled={!!busy} onClick={() => setText(preset)}>
-          通用串口测试预设 (5 步)
-        </button>
+      <DialogBody className="grid gap-3">
+        <div>
+          <Button size="sm" disabled={!!busy} onClick={() => setText(preset)}>
+            通用串口测试预设 (5 步)
+          </Button>
+        </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <label>
-            测试步骤 JSON
-            <textarea
+          <Field>
+            <span>测试步骤 JSON</span>
+            <Textarea
               aria-label="测试步骤 JSON"
-              className="font-mono"
-              style={{ height: '40vh' }}
+              style={{ height: '38vh' }}
               maxLength={65536}
               disabled={!!busy}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
-          </label>
-          <div className="overflow-auto sf-num font-mono" style={{ maxHeight: '45vh' }}>
+          </Field>
+          <div className="overflow-auto sf-num font-mono" style={{ maxHeight: '42vh' }}>
             {report?.rows.map((r, i) => (
               <div key={i} className="row py-1">
                 <span>
@@ -62,19 +71,19 @@ export function FactoryQcModal({ close }: { close: () => void }) {
                 </span>
                 <span className="spacer" />
                 {r.ms} ms{' '}
-                <b className={r.status === 'PASS' ? 'text-emerald' : 'text-vermilion'}>{r.status}</b>
+                <b className={r.status === 'PASS' ? 'text-success' : 'text-destructive'}>{r.status}</b>
               </div>
             ))}
             {error && (
-              <p role="alert" className="text-vermilion">
+              <p role="alert" className="text-destructive">
                 {error}
               </p>
             )}
           </div>
         </div>
         <details>
-          <summary>步骤格式</summary>
-          <pre>
+          <summary className="cursor-pointer text-muted-foreground">步骤格式</summary>
+          <CodeBlock className="mt-2">
             {JSON.stringify(
               [
                 { kind: 'send', text: 'AT' },
@@ -84,36 +93,43 @@ export function FactoryQcModal({ close }: { close: () => void }) {
               null,
               2,
             )}
-          </pre>
+          </CodeBlock>
         </details>
         <div className="row flex-wrap">
-          {(runtime.readOnly || runtime.state !== 'connected') && <span>请先连接可写会话</span>}
+          {(runtime.readOnly || runtime.state !== 'connected') && (
+            <span className="text-muted-foreground">请先连接可写会话</span>
+          )}
           {busy ? (
-            <button onClick={() => busy.abort()}>停止脚本</button>
+            <Button variant="destructive-outline" onClick={() => busy.abort()}>
+              停止脚本
+            </Button>
           ) : (
-            <button
-              className="primary"
+            <Button
+              variant="default"
               disabled={runtime.state !== 'connected' || runtime.readOnly}
               onClick={start}
             >
               运行脚本
-            </button>
+            </Button>
           )}
           {!busy && report && (
             <>
               <strong>{report.status}</strong>
               {(['md', 'json', 'csv'] as const).map((format) => (
-                <button
+                <Button
                   key={format}
-                  onClick={() => download('serial-test-' + report.status + '.' + format, exportQc(report, format))}
+                  size="sm"
+                  onClick={() =>
+                    download('serial-test-' + report.status + '.' + format, exportQc(report, format))
+                  }
                 >
                   {format === 'md' ? 'Markdown' : format.toUpperCase()}
-                </button>
+                </Button>
               ))}
             </>
           )}
         </div>
-      </section>
+      </DialogBody>
     </Modal>
   );
 }

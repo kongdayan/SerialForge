@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-
 import type { Attribute, Dialect, Operation, Value } from '../../profiles/schema/openThingSchema';
 import {
   configure,
@@ -14,6 +13,18 @@ import {
 } from '../../stores/workbench';
 import { defaults } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { Priority } from '../../core/transaction/TxScheduler';
+import { Toolbar } from '../../components/layout/workbench-shell';
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Checkbox, CheckboxField } from '../../components/ui/checkbox';
+import { DisclosureTrigger } from '../../components/ui/disclosure';
+import { Field } from '../../components/ui/field';
+import { Input } from '../../components/ui/input';
+import { Separator } from '../../components/ui/separator';
+import { Slider } from '../../components/ui/slider';
+import { Textarea } from '../../components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group';
 
 const dialects = { at: 'AT', kv: 'KV', cli: 'CLI', ndjson: 'NDJSON', hex: 'HEX' };
 const groups = {
@@ -25,26 +36,37 @@ const groups = {
   actions: '动作',
 };
 const statuses = { idle: '未读', pending: '待确认', synced: '已同步', error: '失败', timeout: '超时' };
+const statusToneMap = {
+  idle: 'neutral',
+  pending: 'pending',
+  synced: 'success',
+  error: 'danger',
+  timeout: 'danger',
+} as const;
+
 function display(value?: Value) {
   if (typeof value === 'object' && value) return String(value.node ?? '—');
   return value ?? '—';
 }
+
 function TxButton({ id, op }: { id: string; op: Operation }) {
   const runtime = useBench((s) => s.runtime);
   const selection = { id, operation: op };
   const preview = () => select(selection);
   return (
-    <button
+    <Button
+      variant={op !== 'get' ? 'accent' : 'secondary'}
+      size="xs"
       disabled={runtime.readOnly || runtime.state !== 'connected'}
       onFocus={preview}
       onMouseEnter={preview}
       onClick={() => dispatch(selection)}
-      className={op !== 'get' ? 'accent' : ''}
     >
       {op === 'get' ? '查询' : op === 'set' ? '写入' : '执行'}
-    </button>
+    </Button>
   );
 }
+
 function Editor({ a }: { a: Attribute }) {
   const { runtime, live } = useBench();
   const state = runtime.items[a.id]!;
@@ -57,7 +79,8 @@ function Editor({ a }: { a: Attribute }) {
       <div className="row param-composite">
         {a.fields.map((f) => (
           <div className="row grow" key={f.key}>
-            <input
+            <Input
+              density="xs"
               aria-label={f.label}
               autoComplete="off"
               placeholder={f.label + (f.minLength ? ' (≥' + f.minLength + '位)' : '')}
@@ -73,9 +96,13 @@ function Editor({ a }: { a: Attribute }) {
               }
             />
             {f.secret && (
-              <button aria-label={show ? '隐藏密码' : '显示密码'} onClick={() => setShow(!show)}>
-                {show ? <EyeOff /> : <Eye />}
-              </button>
+              <Button
+                size="icon-xs"
+                aria-label={show ? '隐藏密码' : '显示密码'}
+                onClick={() => setShow(!show)}
+              >
+                {show ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              </Button>
             )}
           </div>
         ))}
@@ -91,9 +118,8 @@ function Editor({ a }: { a: Attribute }) {
   return (
     <div className="row">
       {a.widget === 'slider-input' && (
-        <input
+        <Slider
           aria-label={a.name + ' 滑块'}
-          type="range"
           min={a.min}
           max={a.max}
           step={a.step}
@@ -102,7 +128,8 @@ function Editor({ a }: { a: Attribute }) {
           onChange={(e) => change(e.target.value, true)}
         />
       )}
-      <input
+      <Input
+        density="xs"
         aria-label={a.name + ' 草稿'}
         className={a.widget ? 'short' : ''}
         type={numeric ? 'number' : 'text'}
@@ -123,6 +150,7 @@ function Editor({ a }: { a: Attribute }) {
     </div>
   );
 }
+
 function AttributeRow({ a }: { a: Attribute }) {
   const runtime = useBench((s) => s.runtime);
   const state = runtime.items[a.id]!;
@@ -134,24 +162,22 @@ function AttributeRow({ a }: { a: Attribute }) {
       <strong className="truncate" title={a.name}>
         {a.name}
       </strong>
-      <code className="text-muted truncate" title={a.id}>
+      <code className="text-muted-foreground truncate" title={a.id}>
         {a.id}
       </code>
       <div className="param-val font-mono sf-num">
         <b>{display(state.reportedValue)}</b>
-        {a.unit ? <span className="text-muted"> {a.unit}</span> : null}
+        {a.unit ? <span className="text-muted-foreground"> {a.unit}</span> : null}
       </div>
       <div className={state.draftValue !== undefined ? 'draft' : ''}>
-        {writable ? (
-          <Editor a={a} />
-        ) : (
-          <span className="text-muted">只读</span>
-        )}
+        {writable ? <Editor a={a} /> : <span className="text-muted-foreground">只读</span>}
         {state.txStatus === 'pending' && state.pendingValue !== undefined && (
-          <small className="text-amber"> 待确认 {display(state.pendingValue)}</small>
+          <small className="text-warning"> 待确认 {display(state.pendingValue)}</small>
         )}
       </div>
-      <span className={'pill ' + state.txStatus}>{statuses[state.txStatus]}</span>
+      <Badge tone={statusToneMap[state.txStatus]} className={state.txStatus}>
+        {statuses[state.txStatus]}
+      </Badge>
       <div className="param-ops">
         {a.access.includes('get') && <TxButton id={a.id} op="get" />}
         {writable && <TxButton id={a.id} op="set" />}
@@ -159,6 +185,7 @@ function AttributeRow({ a }: { a: Attribute }) {
     </article>
   );
 }
+
 export function ThingModelPanel() {
   const { runtime, dialect, templates, live, profile } = useBench();
   const [group, setGroup] = useState('all');
@@ -166,56 +193,55 @@ export function ThingModelPanel() {
   const attributes = profile.attributes.filter((a) => group === 'all' || a.group === group);
   const actions = profile.actions.filter((a) => group === 'all' || group === 'actions' || a.group === group);
   useRefresh();
+
   return (
-    <aside className="model pane">
-      <div className="flat-bar">
-        <span className="text-muted">格式:</span>
-        <div className="segment compact-seg">
+    <Card as="aside" className="model">
+      <Toolbar>
+        <span className="text-muted-foreground">格式:</span>
+        <ToggleGroup variant="compact" aria-label="协议格式">
           {(Object.keys(dialects) as Dialect[]).map((key) => (
-            <button
+            <ToggleGroupItem
               key={key}
-              aria-pressed={key === dialect}
+              active={key === dialect}
               onClick={() => configure({ dialect: key })}
             >
               {dialects[key]}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
-        <span className="bar-sep">│</span>
-        <div className="compact-groups">
+        </ToggleGroup>
+        <Separator orientation="vertical" />
+        <ToggleGroup variant="filter" aria-label="属性分组">
           {Object.entries(groups).map(([key, label]) => (
-            <button key={key} aria-pressed={key === group} onClick={() => setGroup(key)}>
+            <ToggleGroupItem key={key} active={key === group} onClick={() => setGroup(key)}>
               {label}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
-        <span className="text-muted font-mono">
+        </ToggleGroup>
+        <span className="text-muted-foreground font-mono">
           {attributes.length} 项属性 · {actions.length} 个动作
         </span>
         <span className="spacer" />
-        <label className="row">
-          <input
-            type="checkbox"
+        <CheckboxField>
+          <Checkbox
             disabled={runtime.readOnly}
             checked={live}
             onChange={(e) => update({ live: e.target.checked })}
           />
           滑块实时发送
-        </label>
-        <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        </CheckboxField>
+        <DisclosureTrigger variant="secondary" size="xs" open={open} onClick={() => setOpen(!open)}>
           编辑模板
-        </button>
-        <button className="accent" onClick={() => update({ playground: true })}>
+        </DisclosureTrigger>
+        <Button variant="accent" size="xs" onClick={() => update({ playground: true })}>
           协议测试与代码生成
-        </button>
-      </div>
+        </Button>
+      </Toolbar>
       {open && (
         <div className="template-strip">
           {(['get', 'set', 'exec'] as const).map((op) => (
-            <label key={op} className="rail-field">
+            <Field key={op} layout="rail">
               <span className="font-mono">{op.toUpperCase()}</span>
-              <textarea
-                className="font-mono"
+              <Textarea
                 rows={dialect === 'ndjson' ? 2 : 1}
                 value={templates[dialect][op]}
                 maxLength={4096}
@@ -225,12 +251,15 @@ export function ThingModelPanel() {
                   })
                 }
               />
-            </label>
+            </Field>
           ))}
           <div className="row">
-            <button onClick={() => configure({ templates: { ...templates, [dialect]: defaults[dialect] } })}>
+            <Button
+              size="xs"
+              onClick={() => configure({ templates: { ...templates, [dialect]: defaults[dialect] } })}
+            >
               恢复默认
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -246,28 +275,32 @@ export function ThingModelPanel() {
         {attributes.map((a) => (
           <AttributeRow key={a.id} a={a} />
         ))}
-        {actions.map((a) => (
-          <article
-            className="param-row"
-            key={a.id}
-            onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
-          >
-            <strong className="truncate">{a.name}</strong>
-            <code className="text-muted truncate">{a.id}</code>
-            <div className="param-val text-muted">—</div>
-            <div className="text-muted">动作指令（点击右侧执行）</div>
-            <span className={'pill ' + runtime.items[a.id]!.txStatus}>
-              {statuses[runtime.items[a.id]!.txStatus]}
-            </span>
-            <div className="param-ops">
-              <TxButton id={a.id} op="exec" />
-            </div>
-          </article>
-        ))}
+        {actions.map((a) => {
+          const txStatus = runtime.items[a.id]!.txStatus;
+          return (
+            <article
+              className="param-row"
+              key={a.id}
+              onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
+            >
+              <strong className="truncate">{a.name}</strong>
+              <code className="text-muted-foreground truncate">{a.id}</code>
+              <div className="param-val text-muted-foreground">—</div>
+              <div className="text-muted-foreground">动作指令（点击右侧执行）</div>
+              <Badge tone={statusToneMap[txStatus]} className={txStatus}>
+                {statuses[txStatus]}
+              </Badge>
+              <div className="param-ops">
+                <TxButton id={a.id} op="exec" />
+              </div>
+            </article>
+          );
+        })}
       </div>
-    </aside>
+    </Card>
   );
 }
+
 export function PreviewBar() {
   const { preview, invalid, eol, dialect, profile, selection, mode } = useBench();
   const masked = preview?.previewText !== preview?.redactedPreviewText;
@@ -280,9 +313,9 @@ export function PreviewBar() {
   return (
     <footer className="preview">
       <strong className="font-mono">TX 预览</strong>
-      <span className="pill font-mono">
+      <Badge variant="topbar" mono>
         {activeDialect} · {activeDialect === 'HEX' ? 'BINARY' : profile.encoding.toUpperCase()}
-      </span>
+      </Badge>
       {preview ? (
         <>
           <code>
@@ -292,7 +325,7 @@ export function PreviewBar() {
           <code>HEX {masked ? '敏感字段已隐藏' : preview.hexPreview}</code>
         </>
       ) : (
-        <span className="text-amber grow">{invalid}</span>
+        <span className="text-warning grow">{invalid}</span>
       )}
       <span className="font-mono">
         {'quick' in selection ? quickEol(selection, eol) : preview?.dialect === 'hex' ? 'NONE' : eol}

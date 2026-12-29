@@ -23,6 +23,9 @@ import { Priority } from '../core/transaction/TxScheduler';
 import type { Eol } from '../core/protocol/eol';
 import type { Dialect, Operation, Value, OpenThingProfile } from '../profiles/schema/openThingSchema';
 import { genericSerialProfile as profile } from '../profiles/builtin/genericSerialProfile';
+import { DEFAULT_UI_PREFERENCES, type UiAppearance, type UiThemeId } from '../themes/types';
+import { loadUiPreferences, saveUiPreferences, syncRootThemeAttributes } from '../themes/appearance';
+import { getUiTheme } from '../themes/registry';
 
 export const maxSessions = 4;
 export const bridge = new TransparentBridge();
@@ -100,7 +103,8 @@ interface Workbench {
   preview?: CompiledTxPacket;
   invalid?: string;
   error: string;
-  theme: 'dark' | 'light';
+  theme: UiAppearance;
+  uiTheme: UiThemeId;
   live: boolean;
 }
 function initialState(slot: ReturnType<typeof createSlot>, index: number): Workbench {
@@ -124,13 +128,32 @@ function initialState(slot: ReturnType<typeof createSlot>, index: number): Workb
     mode: 'ASCII',
     selection: { id: 'ch1.value', operation: 'get' },
     error: '',
-    theme: 'light',
+    theme: DEFAULT_UI_PREFERENCES.theme,
+    uiTheme: DEFAULT_UI_PREFERENCES.uiTheme,
     live: false,
   };
 }
 export const useBench = create<Workbench>(() => initialState(firstSlot, 0));
 export const update = useBench.setState;
 const read = useBench.getState;
+export function restoreUiPreferences() {
+  const prefs = loadUiPreferences();
+  update({ theme: prefs.theme, uiTheme: prefs.uiTheme });
+  syncRootThemeAttributes(prefs.uiTheme, prefs.theme);
+}
+export function setUiAppearance(theme: UiAppearance) {
+  const { uiTheme } = read();
+  update({ theme });
+  saveUiPreferences({ uiTheme, theme });
+  syncRootThemeAttributes(uiTheme, theme);
+}
+export function setUiTheme(id: UiThemeId) {
+  const resolved = getUiTheme(id).id;
+  const { theme } = read();
+  update({ uiTheme: resolved });
+  saveUiPreferences({ uiTheme: resolved, theme });
+  syncRootThemeAttributes(resolved, theme);
+}
 // Only the active workspace is subscribed by React. Parked runtimes keep streaming.
 const parked = new Map<number, Workbench>();
 export function sessionAt(index: number) {
@@ -140,7 +163,15 @@ function focusSession(next: Workbench) {
   const current = read();
   parked.set(current.index, current);
   parked.delete(next.index);
-  update({ ...next, count: Math.max(current.count, next.count), theme: current.theme }, true);
+  update(
+    {
+      ...next,
+      count: Math.max(current.count, next.count),
+      theme: current.theme,
+      uiTheme: current.uiTheme,
+    },
+    true,
+  );
   select();
 }
 export function addSession() {

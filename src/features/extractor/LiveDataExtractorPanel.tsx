@@ -12,6 +12,20 @@ import {
 import { formatHexBytes, parseHexBytes } from '../../core/protocol/hex';
 import { message, useBench, useRefresh } from '../../stores/workbench';
 import { download } from '../files';
+import {
+  MeasurementTable,
+  Toolbar,
+  type MeasurementRowView,
+} from '../../components/layout/workbench-shell';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Checkbox, CheckboxField } from '../../components/ui/checkbox';
+import { DisclosureTrigger } from '../../components/ui/disclosure';
+import { Field } from '../../components/ui/field';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Textarea } from '../../components/ui/textarea';
+import { Toggle } from '../../components/ui/toggle';
 
 let nextId = 0;
 const modes = {
@@ -33,11 +47,13 @@ const names = [
   '采样次数',
   '状态',
 ];
+
 function csvCell(value: unknown) {
   const s = String(value ?? '');
   const protect = typeof value === 'string' && /^\s*[=+@-]/.test(s);
   return '"' + (protect ? "'" : '') + s.replaceAll('"', '""') + '"';
 }
+
 export function monitoringCsv(points: Measurement[]) {
   return (
     '\ufeff' +
@@ -60,6 +76,7 @@ export function monitoringCsv(points: Measurement[]) {
       .join('\r\n')
   );
 }
+
 function draft(r?: ExtractorRule) {
   return {
     name: r?.name ?? '',
@@ -82,6 +99,7 @@ function draft(r?: ExtractorRule) {
     plotInScope: r?.plotInScope ?? false,
   };
 }
+
 function toRule(d: ReturnType<typeof draft>, id: string): ExtractorRule {
   const base = {
     id,
@@ -114,8 +132,10 @@ function toRule(d: ReturnType<typeof draft>, id: string): ExtractorRule {
       };
   }
 }
+
 const fmt = (r: ExtractorRule, v?: string | number) =>
   typeof v === 'number' ? v.toFixed(r.precision ?? 2) : (v ?? '—');
+
 function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => void }) {
   const runtime = useBench((s) => s.runtime);
   const [d, set] = useState(() => draft(editing));
@@ -149,6 +169,7 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
   } catch (e) {
     error = (e as Error).message;
   }
+
   function field(k: keyof typeof d, label: string, min?: number, max?: number) {
     const numeric = [
       'scale',
@@ -160,9 +181,11 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
       'colIndex',
     ].includes(k);
     return (
-      <label>
-        {label}
-        <input
+      <Field>
+        <span>{label}</span>
+        <Input
+          density="xs"
+          mono={!['name', 'unit'].includes(k)}
           type={numeric ? 'number' : 'text'}
           step={min === undefined ? 'any' : 1}
           min={min}
@@ -171,15 +194,16 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
           value={String(d[k])}
           onChange={(e) => set({ ...d, [k]: e.target.value })}
         />
-      </label>
+      </Field>
     );
   }
+
   return (
     <div className="rule-editor">
       <section>
         <h3>从最近串口报文点选新建规则</h3>
         <div className="rx-samples">
-          {!recent.length && <p className="p-2 text-muted">等待接收报文，也可在下方输入样本。</p>}
+          {!recent.length && <p className="p-2 text-muted-foreground">等待接收报文，也可在下方输入样本。</p>}
           {recent.map((f, i) => (
             <button
               key={i}
@@ -193,11 +217,11 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
         </div>
         <div className="row justify-between">
           <b>{binary ? 'HEX 样本' : '测试报文'}</b>
-          <button aria-pressed={!sample} onClick={() => setSample(undefined)}>
+          <Toggle size="xs" pressed={!sample} onClick={() => setSample(undefined)}>
             跟随最新报文
-          </button>
+          </Toggle>
         </div>
-        <textarea
+        <Textarea
           aria-label="测试报文"
           rows={3}
           value={value}
@@ -222,9 +246,10 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
         <h3>{editing ? '编辑测点' : '新建测点'}</h3>
         <div className="rule-grid">
           {field('name', '测点名称')}
-          <label>
-            提取模式
-            <select
+          <Field>
+            <span>提取模式</span>
+            <NativeSelect
+              density="xs"
               value={d.mode}
               onChange={(e) => set({ ...d, mode: e.target.value as ExtractorRule['mode'] })}
             >
@@ -233,60 +258,61 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
                   {v}
                 </option>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Field>
           <div className="rule-match">
             {d.mode === 'prefix' && field('prefix', '前缀 / 键名')}
             {d.mode === 'json-path' && field('path', 'JSON 路径')}
             {d.mode === 'csv-column' && (
               <>
-                <label>
-                  分隔符
-                  <select
+                <Field>
+                  <span>分隔符</span>
+                  <NativeSelect
+                    density="xs"
                     value={d.delimiter}
                     onChange={(e) => set({ ...d, delimiter: e.target.value as typeof d.delimiter })}
                   >
                     <option value=",">逗号</option>
                     <option value=";">分号</option>
                     <option value="whitespace">空白</option>
-                  </select>
-                </label>
+                  </NativeSelect>
+                </Field>
                 {field('colIndex', '列序号', 1, 32)}
               </>
             )}
             {d.mode === 'pattern' && (
               <>
                 {field('pattern', d.regex ? '正则表达式 (第 1 组)' : '匹配模板')}
-                <label className="row">
-                  <input
-                    type="checkbox"
+                <CheckboxField className="row">
+                  <Checkbox
                     checked={d.regex}
                     onChange={(e) => set({ ...d, regex: e.target.checked })}
                   />
                   正则捕获
-                </label>
+                </CheckboxField>
               </>
             )}
             {binary && (
               <>
                 {field('header', '帧头 HEX')}
                 {field('byteOffset', '字节偏移', 0, 1024)}
-                <label>
-                  数据类型
-                  <select
+                <Field>
+                  <span>数据类型</span>
+                  <NativeSelect
+                    density="xs"
                     value={d.dataType}
                     onChange={(e) => set({ ...d, dataType: e.target.value as BinaryType })}
                   >
                     {binaryTypes.map((t) => (
                       <option key={t}>{t}</option>
                     ))}
-                  </select>
-                </label>
+                  </NativeSelect>
+                </Field>
               </>
             )}
           </div>
           {binary && (
-            <small className="col-span-full">
+            <small className="col-span-full text-muted-foreground">
               偏移从帧头首字节算起。帧头留空时每次接收的数据块视为一帧。
             </small>
           )}
@@ -297,32 +323,32 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
           {field('lowAlarm', '报警下限')}
           {field('highAlarm', '报警上限')}
         </div>
-        <label className="row">
-          <input
-            type="checkbox"
+        <CheckboxField>
+          <Checkbox
             checked={d.plotInScope}
             onChange={(e) => set({ ...d, plotInScope: e.target.checked })}
           />
           在示波器中绘制数值
-        </label>
+        </CheckboxField>
         <div className="row">
-          <output className={error ? 'text-vermilion' : 'text-cyan sf-num'}>
+          <output className={error ? 'text-destructive' : 'text-primary sf-num'}>
             解析预览　{error || result}
           </output>
           <span className="spacer" />
           {editing && (
-            <button type="button" onClick={done}>
+            <Button size="xs" onClick={done}>
               取消
-            </button>
+            </Button>
           )}
-          <button className="primary" disabled={!!error || !rule.name}>
+          <Button type="submit" variant="default" size="xs" disabled={!!error || !rule.name}>
             {editing ? '保存修改' : '添加测点'}
-          </button>
+          </Button>
         </div>
       </form>
     </div>
   );
 }
+
 export function LiveDataExtractorPanel() {
   const engine = useBench((s) => s.runtime.extractor);
   const [editing, edit] = useState<ExtractorRule>();
@@ -331,18 +357,33 @@ export function LiveDataExtractorPanel() {
   const redraw = () => refresh((n) => n + 1);
   useRefresh(100);
   const points = Array.from(engine.points.values());
+  const ruleMap = new Map(points.map((p) => [p.rule.id, p.rule]));
+
+  const rows: MeasurementRowView[] = points.map(({ rule: r, stats: s }, i) => ({
+    id: r.id,
+    index: i + 1,
+    name: r.name,
+    plotInScope: r.plotInScope,
+    summary: summary(r),
+    valueText: String(fmt(r, s.value)),
+    unitText: r.unit || '—',
+    minText: String(fmt(r, s.min)),
+    maxText: String(fmt(r, s.max)),
+    avgText: String(fmt(r, s.avg)),
+    count: s.count,
+    status: s.status,
+  }));
+
   return (
-    <section className="extractor pane">
-      <div className="flat-bar">
+    <Card as="section" className="extractor">
+      <Toolbar>
         <strong className="font-mono">测点监控表 ({points.length}/32)</strong>
-        <button
-          aria-expanded={editorOpen}
-          onClick={() => setEditorOpen(!editorOpen)}
-        >
+        <DisclosureTrigger variant="secondary" size="xs" open={editorOpen} onClick={() => setEditorOpen(!editorOpen)}>
           {editorOpen ? '▲ 收起规则栏' : '▼ 新建/编辑规则'}
-        </button>
+        </DisclosureTrigger>
         <span className="spacer" />
-        <button
+        <Button
+          size="xs"
           onClick={() => {
             engine.replaceRules(defaultRules);
             saveExtractorRules(engine.rules());
@@ -351,84 +392,59 @@ export function LiveDataExtractorPanel() {
           }}
         >
           恢复默认测点
-        </button>
-        <button
+        </Button>
+        <Button
+          size="xs"
           onClick={() => {
             engine.reset();
             redraw();
           }}
         >
           重置统计值
-        </button>
-        <button onClick={() => download('serialforge-monitor.csv', monitoringCsv(points))}>
+        </Button>
+        <Button size="xs" onClick={() => download('serialforge-monitor.csv', monitoringCsv(points))}>
           导出解析数据 (.csv)
-        </button>
-      </div>
-      <div className="monitor">
-        <table>
-          <thead>
-            <tr>
-              {[...names, '操作'].map((n) => (
-                <th key={n}>{n}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {points.map(({ rule: r, stats: s }, i) => (
-              <tr key={r.id} data-status={s.status}>
-                <td>{i + 1}</td>
-                <td>
-                  <strong>{r.name}</strong>
-                  {r.plotInScope && <span className="scope-tag" title="已送入示波器">[波形]</span>}
-                </td>
-                <td className="font-mono text-muted">{summary(r)}</td>
-                <td className="val-cell">
-                  <strong>{fmt(r, s.value)}</strong>
-                </td>
-                <td>{r.unit || '—'}</td>
-                <td>{fmt(r, s.min)}</td>
-                <td>{fmt(r, s.max)}</td>
-                <td>{fmt(r, s.avg)}</td>
-                <td>{s.count}</td>
-                <td>
-                  <span className="status-cell">
-                    <i />
-                    <strong>{s.status}</strong>
-                  </span>
-                </td>
-                <td className="op-cell">
-                  <button
-                    onClick={() => {
-                      edit(r);
-                      setEditorOpen(true);
-                    }}
-                  >
-                    编辑
-                  </button>
-                  <button
-                    onClick={() => {
-                      engine.points.get(r.id)?.reset();
-                      redraw();
-                    }}
-                  >
-                    清零
-                  </button>
-                  <button
-                    onClick={() => {
-                      engine.points.delete(r.id);
-                      saveExtractorRules(engine.rules());
-                      redraw();
-                      if (editing === r) edit(undefined);
-                    }}
-                  >
-                    删除
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+        </Button>
+      </Toolbar>
+      <MeasurementTable
+        rows={rows}
+        renderActions={(row) => {
+          const rule = ruleMap.get(row.id)!;
+          return (
+            <>
+              <Button
+                size="xs"
+                onClick={() => {
+                  edit(rule);
+                  setEditorOpen(true);
+                }}
+              >
+                编辑
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => {
+                  engine.points.get(rule.id)?.reset();
+                  redraw();
+                }}
+              >
+                清零
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => {
+                  engine.points.delete(rule.id);
+                  saveExtractorRules(engine.rules());
+                  redraw();
+                  if (editing === rule) edit(undefined);
+                }}
+              >
+                删除
+              </Button>
+            </>
+          );
+        }}
+      />
       {editorOpen && (
         <RuleEditor
           key={editing?.id ?? 'create'}
@@ -439,6 +455,6 @@ export function LiveDataExtractorPanel() {
           }}
         />
       )}
-    </section>
+    </Card>
   );
 }

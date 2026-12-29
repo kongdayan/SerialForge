@@ -20,8 +20,18 @@ import {
 import { formatHexAsciiColumns } from '../../core/protocol/hex';
 import { EOL, type Eol } from '../../core/protocol/eol';
 import type { Frame } from '../../core/protocol/demux/BoundedStreamDemuxer';
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Checkbox, CheckboxField } from '../../components/ui/checkbox';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Toggle } from '../../components/ui/toggle';
+import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group';
+
 const tabs = { all: '全部', log: '仅业务日志', telemetry: '仅遥测', hex: 'HEX + ASCII' };
 const height = 24;
+
 const RecordLine = memo(function RecordLine({
   frame,
   hex,
@@ -38,6 +48,7 @@ const RecordLine = memo(function RecordLine({
   const spans = parseAnsi(frame.text);
   const line = spans.map((s) => s.text).join('');
   const jump = () => update({ jump: { from: 'console', frameId: frame.frameId, time: frame.timestampUs } });
+
   function bind(start?: number, end = line.length) {
     if (remote || frame.direction !== 'rx' || !line) return;
     if (start === undefined) {
@@ -59,6 +70,7 @@ const RecordLine = memo(function RecordLine({
       message(e);
     }
   }
+
   const cols = hex ? formatHexAsciiColumns(frame.rawBytes) : null;
   return (
     <div data-frame={frame.frameId} className={'log-line ' + frame.kind + (selected ? ' selected' : '')}>
@@ -82,7 +94,7 @@ const RecordLine = memo(function RecordLine({
       ) : (
         !remote &&
         frame.kind === 'telemetry' && (
-          <button title="定位波形" onClick={jump}>
+          <button type="button" className="bind-btn" title="定位波形" onClick={jump}>
             ↗
           </button>
         )
@@ -128,13 +140,14 @@ const RecordLine = memo(function RecordLine({
         </span>
       )}
       {!remote && frame.direction === 'rx' && line && (
-        <button className="bind-btn" onClick={() => bind()}>
+        <button type="button" className="bind-btn" onClick={() => bind()}>
           绑定属性
         </button>
       )}
     </div>
   );
 });
+
 function ManualTx() {
   const { manual, mode, eol, runtime, preview, selection, checksum } = useBench();
   const [interval, setIntervalMs] = useState('1000');
@@ -162,7 +175,9 @@ function ManualTx() {
       }}
     >
       <div className="row tx-options">
-        <select
+        <NativeSelect
+          density="xs"
+          width="auto"
           aria-label="发送模式"
           value={mode}
           onChange={(e) =>
@@ -171,8 +186,10 @@ function ManualTx() {
         >
           <option>ASCII</option>
           <option>HEX</option>
-        </select>
-        <select
+        </NativeSelect>
+        <NativeSelect
+          density="xs"
+          width="auto"
           aria-label="行尾"
           value={eol}
           onChange={(e) => configure({ eol: e.target.value as Eol, selection: { manual: true } })}
@@ -180,10 +197,12 @@ function ManualTx() {
           {Object.keys(EOL).map((k) => (
             <option key={k}>{k}</option>
           ))}
-        </select>
+        </NativeSelect>
         <label className="row">
           附加校验
-          <select
+          <NativeSelect
+            density="xs"
+            width="auto"
             aria-label="附加校验"
             value={checksum}
             onChange={(e) =>
@@ -196,12 +215,11 @@ function ManualTx() {
             <option value="crc8">CRC8</option>
             <option value="xor">XOR 异或校验</option>
             <option value="sum8">SUM8 累加和</option>
-          </select>
+          </NativeSelect>
         </label>
         <span className="spacer" />
-        <label className="row">
-          <input
-            type="checkbox"
+        <CheckboxField>
+          <Checkbox
             checked={runtime.cycling}
             disabled={!runtime.cycling && (runtime.readOnly || runtime.state !== 'connected' || !manual)}
             onChange={(e) => {
@@ -213,8 +231,9 @@ function ManualTx() {
             }}
           />
           定时发送
-        </label>
-        <input
+        </CheckboxField>
+        <Input
+          density="xs"
           aria-label="定时发送间隔"
           className="short"
           type="number"
@@ -225,12 +244,13 @@ function ManualTx() {
           onChange={(e) => setIntervalMs(e.target.value)}
           onBlur={() => setIntervalMs(String(Math.max(10, Math.min(60000, Math.round(+interval)))))}
         />
-        ms
+        <span>ms</span>
       </div>
       <div className="row">
-        <input
+        <Input
+          density="default"
           aria-label="手动发送"
-          className="font-mono"
+          className="flex-1 font-mono"
           placeholder={mode === 'ASCII' ? '输入命令，↑ ↓ 查看历史' : 'AA 55 01'}
           value={manual}
           onFocus={() => select({ manual: true })}
@@ -246,8 +266,10 @@ function ManualTx() {
             }
           }}
         />
-        <button
-          className="primary"
+        <Button
+          type="submit"
+          variant="default"
+          size="default"
           disabled={
             runtime.readOnly ||
             !manual ||
@@ -255,13 +277,14 @@ function ManualTx() {
             ('manual' in selection && !preview)
           }
         >
-          <SendHorizontal />
+          <SendHorizontal aria-hidden="true" />
           发送
-        </button>
+        </Button>
       </div>
     </form>
   );
 }
+
 export function StreamConsole({ active = true, remote }: { active?: boolean; remote?: RemoteViewerSession }) {
   const [atLibraryOpen, setAtLibraryOpen] = useState(false);
   const [darkTerm, setDarkTerm] = useState(true);
@@ -274,6 +297,7 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
   const [follow, setFollow] = useState(true);
   const [anchor, setAnchor] = useState(0);
   const jump = useBench((s) => (remote ? undefined : s.jump));
+
   useLayoutEffect(() => {
     if (!active || jump?.from !== 'scope') return;
     const all = runtime.logs.view();
@@ -289,6 +313,7 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
     }
     message('对应终端帧已移出缓冲区');
   }, [jump, runtime, active]);
+
   useRefresh(active ? 66 : 0);
   const view = runtime.logs.view(tab === 'hex' ? 'all' : tab);
   const trimmedQuery = query.trim().toLowerCase();
@@ -301,6 +326,7 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
     }
     return matches;
   }, [trimmedQuery, view, view.head, view.length]);
+
   const totalCount = filtered ? filtered.length : view.length;
   const baseHead = filtered ? 0 : view.head;
   const count = Math.ceil((viewport.current?.clientHeight ?? 240) / height) + 3;
@@ -321,26 +347,28 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
       />,
     );
   }
+
   useLayoutEffect(() => {
     const el = viewport.current!;
     if (follow) el.scrollTop = el.scrollHeight;
     else el.scrollTop = Math.max(0, anchor - baseHead) * height;
   }, [active, follow, view, baseHead, totalCount, anchor, atLibraryOpen]);
+
   return (
-    <section hidden={!active} className={'console pane' + (darkTerm ? ' dark-term' : '')}>
+    <Card as="section" hidden={!active} className={'console' + (darkTerm ? ' dark-term' : '')}>
       <div className="row console-options">
         {!remote && (
-          <button
-            className="at-toggle"
-            aria-pressed={atLibraryOpen}
-            onClick={() => setAtLibraryOpen(!atLibraryOpen)}
+          <Toggle
+            variant={atLibraryOpen ? 'default' : 'accent'}
+            size="xs"
+            pressed={atLibraryOpen}
+            onPressedChange={setAtLibraryOpen}
           >
             AT 指令库
-          </button>
+          </Toggle>
         )}
-        <label className="row">
-          <input
-            type="checkbox"
+        <CheckboxField>
+          <Checkbox
             checked={follow}
             onChange={() => {
               setFollow(!follow);
@@ -348,10 +376,9 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
             }}
           />
           自动滚屏 (跟随最新帧)
-        </label>
-        <label className="row">
-          <input
-            type="checkbox"
+        </CheckboxField>
+        <CheckboxField>
+          <Checkbox
             checked={tab === 'hex'}
             onChange={(e) => {
               setTab(e.target.checked ? 'hex' : lastTextTab.current);
@@ -359,17 +386,18 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
             }}
           />
           HEX 十六进制显示
-        </label>
-        <label className="row">
-          <input type="checkbox" checked={timestamp} onChange={() => setTimestamp(!timestamp)} />
+        </CheckboxField>
+        <CheckboxField>
+          <Checkbox checked={timestamp} onChange={() => setTimestamp(!timestamp)} />
           显示时间戳
-        </label>
-        <label className="row">
-          <input type="checkbox" checked={darkTerm} onChange={() => setDarkTerm(!darkTerm)} />
+        </CheckboxField>
+        <CheckboxField>
+          <Checkbox checked={darkTerm} onChange={() => setDarkTerm(!darkTerm)} />
           黑底终端
-        </label>
+        </CheckboxField>
         <span className="spacer" />
-        <input
+        <Input
+          density="xs"
           aria-label="过滤终端日志"
           className="console-filter font-mono"
           placeholder="过滤关键字..."
@@ -379,11 +407,11 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
             setFollow(true);
           }}
         />
-        <div className="tabs">
+        <ToggleGroup variant="tabs-underline" aria-label="日志视图模式">
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => (
-            <button
+            <ToggleGroupItem
               key={k}
-              aria-pressed={tab === k}
+              active={tab === k}
               title={k === 'log' ? '仅业务日志 (折叠遥测)' : tabs[k]}
               onClick={() => {
                 if (k !== 'hex') lastTextTab.current = k;
@@ -393,11 +421,12 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
               }}
             >
               {tabs[k]}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
-        <span className="pill font-mono sf-num">{totalCount} 帧</span>
-        <button
+        </ToggleGroup>
+        <Badge mono>{totalCount} 帧</Badge>
+        <Button
+          size="xs"
           title="保存当前筛选的全部帧"
           onClick={() => {
             const lines = [];
@@ -418,8 +447,9 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
           }}
         >
           保存日志 (.txt)
-        </button>
-        <button
+        </Button>
+        <Button
+          size="xs"
           aria-label="清空终端"
           title="清空终端"
           onClick={() => {
@@ -429,7 +459,7 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
           }}
         >
           清空终端
-        </button>
+        </Button>
       </div>
       <div className={atLibraryOpen ? 'console-body with-library' : 'console-body'}>
         <div className="terminal-stack">
@@ -447,7 +477,9 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
             }}
           >
             {remote && !remote.welcome?.disclosure.sanitizedTerminal && (
-              <p className="p-3">{remote.welcome ? '主机未开启终端文本分享' : '正在等待主机数据…'}</p>
+              <p className="p-3 text-muted-foreground">
+                {remote.welcome ? '主机未开启终端文本分享' : '正在等待主机数据…'}
+              </p>
             )}
             <div className="relative font-mono sf-num" style={{ height: totalCount * height }}>
               <div className="absolute min-w-full w-max" style={{ top: start * height }}>
@@ -471,6 +503,6 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
           />
         )}
       </div>
-    </section>
+    </Card>
   );
 }

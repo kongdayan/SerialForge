@@ -1,0 +1,424 @@
+/* Reference Theme #1: Industrial Classic (PuTTY / minicom) */
+:root[data-ui-theme='industrial'] {
+  --radius: 0px;
+  --sf-radius-none: 0px;
+  --sf-radius-xs: 0px;
+  --sf-radius-sm: 0px;
+  --sf-radius-md: 0px;
+  --sf-radius-lg: 0px;
+  --sf-radius-xl: 0px;
+  --sf-radius-full: 0px;
+  --sf-radius-panel: 0px;
+  --sf-radius-dialog: 0px;
+  --sf-radius-control: 0px;
+  --sf-radius-input: 0px;
+  --sf-radius-button: 0px;
+  --sf-radius-button-active: 0px;
+  --sf-radius-badge: 0px;
+  --sf-radius-segment: 0px;
+  --sf-radius-segment-item: 0px;
+  --sf-radius-tab: 0px;
+  --sf-radius-tab-active: 0px;
+  --sf-radius-rail-section: 0px;
+
+  --sf-border-width: 1px;
+  --sf-divider-width: 4px;
+  --sf-focus-width: 2px;
+  --sf-focus-offset: 1px;
+
+  --sf-font-sans: 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sf-font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --sf-font-toolbar: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --sf-font-data: 'SF Mono', Menlo, Consolas, monospace;
+  --sf-font-canvas: 'SF Mono', Menlo, Consolas, monospace;
+
+  --sf-text-xs: 11px;
+  --sf-text-sm: 11.5px;
+  --sf-text-base: 12px;
+  --sf-text-title: 12.5px;
+  --sf-text-dialog-title: 13px;
+
+  --sf-weight-normal: 400;
+  --sf-weight-medium: 500;
+  --sf-weight-semibold: 600;
+  --sf-weight-title: 650;
+
+  --sf-leading-tight: 1.25;
+  --sf-leading-normal: 1.4;
+  --sf-tracking-label: 0em;
+  --sf-tracking-title: 0em;
+
+  --sf-icon-size: 14px;
+  --sf-icon-size-sm: 13px;
+  --sf-icon-stroke: 1.8;
+
+  --sf-shell-padding: 4px;
+  --sf-shell-gap: 0px;
+  --sf-rail-padding: 4px 5px;
+  --sf-rail-gap: 6px;
+  --sf-rail-section-padding: 6px 6px 5px;
+  --sf-panel-padding: 8px;
+
+  --sf-control-height-xs: 22px;
+  --sf-control-height-sm: 24px;
+  --sf-control-height: 26px;
+  --sf-control-padding-xs: 6px;
+  --sf-control-padding-sm: 8px;
+  --sf-control-padding: 10px;
+
+  --sf-topbar-height: 30px;
+  --sf-modulebar-height: 33px;
+  --sf-toolbar-height: 30px;
+  --sf-panel-header-height: 32px;
+  --sf-footer-height: 26px;
+
+  --sf-table-row-height: 29px;
+  --sf-table-cell-padding-x: 10px;
+  --sf-table-cell-padding-y: 5px;
+  --sf-log-row-height: 24px;
+
+  --sf-tab-indicator-height: 2px;
+  --sf-segment-padding: 2px;
+  --sf-segment-gap: 2px;
+  --sf-scrollbar-width: 8px;
+  --sf-scrollbar-radius: 0px;
+
+  --sf-duration-instant: 0ms;
+  --sf-duration-fast: 90ms;
+  --sf-duration-normal: 120ms;
+  --sf-duration-emphasis: 150ms;
+  --sf-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --sf-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --sf-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --sf-ease-spring: cubic-bezier(0.2, 0, 0, 1);
+  --sf-press-scale: 1;
+  --sf-hover-translate-y: 0px;
+}
+
+:root[data-ui-theme='industrial'][data-theme='light'] {
+  --background: 214 217 222;
+  --foreground: 15 18 22;
+  --card: 236 238 241;
+  --card-foreground: 15 18 22;
+  --popover: 236 238 241;
+  --popover-foreground: 15 18 22;
+  --primary: 0 74 153;
+  --primary-foreground: 255 255 255;
+  --secondary: 250 251 252;
+  --secondary-foreground: 15 18 22;
+  --muted: 226 229 234;
+  --muted-foreground: 78 86 97;
+  --accent: 221 233 248;
+  --accent-foreground: 0 58 122;
+  --destructive: 180 22 22;
+  --destructive-foreground: 255 255 255;
+  --success: 16 116 48;
+  --success-foreground: 255 255 255;
+  --warning: 168 78 0;
+  --warning-foreground: 255 255 255;
+  --info: 0 74 153;
+  --info-foreground: 255 255 255;
+  --border: 164 172 182;
+  --input: 164 172 182;
+  --ring: 0 74 153;
+
+  --sf-chassis: 214 217 222;
+  --sf-well: 255 255 255;
+  --sf-panel: 236 238 241;
+  --sf-elevated: 250 251 252;
+  --sf-bezel: 164 172 182;
+  --sf-ink: 15 18 22;
+  --sf-muted: 78 86 97;
+  --sf-subtle: 112 121 133;
+  --sf-cyan: 0 74 153;
+  --sf-amber: 168 78 0;
+  --sf-emerald: 16 116 48;
+  --sf-vermilion: 180 22 22;
+  --sf-violet: 120 75 205;
+
+  --sf-surface: 236 238 241;
+  --sf-surface-dim: 214 217 222;
+  --sf-surface-bright: 255 255 255;
+  --sf-surface-container-lowest: 255 255 255;
+  --sf-surface-container-low: 245 246 248;
+  --sf-surface-container: 236 238 241;
+  --sf-surface-container-high: 226 229 234;
+  --sf-surface-container-highest: 214 217 222;
+  --sf-on-surface: 15 18 22;
+  --sf-on-surface-variant: 78 86 97;
+  --sf-primary-container: 221 233 248;
+  --sf-on-primary-container: 0 54 114;
+  --sf-secondary-container: 226 232 240;
+  --sf-on-secondary-container: 26 32 44;
+  --sf-tertiary: 168 78 0;
+  --sf-on-tertiary: 255 255 255;
+  --sf-tertiary-container: 254 235 214;
+  --sf-on-tertiary-container: 104 46 0;
+
+  --sf-topbar-bg: 24 32 42;
+  --sf-topbar-fg: 216 224 232;
+  --sf-topbar-muted: 154 166 180;
+  --sf-topbar-border: 12 16 21;
+  --sf-topbar-button-bg: 35 46 60;
+  --sf-topbar-button-fg: 216 224 232;
+  --sf-topbar-button-border: 59 73 91;
+  --sf-topbar-button-hover: 46 60 78;
+
+  --sf-footer-bg: 24 32 42;
+  --sf-footer-fg: 200 210 220;
+  --sf-footer-muted: 154 166 180;
+  --sf-footer-border: 12 16 21;
+  --sf-footer-emphasis: 255 183 87;
+
+  --sf-rail-bg: 236 238 241;
+  --sf-rail-border: 164 172 182;
+  --sf-rail-section-bg: 236 238 241;
+  --sf-rail-section-border: 164 172 182;
+
+  --sf-panel-bg: 236 238 241;
+  --sf-panel-border: 164 172 182;
+  --sf-panel-header-bg: 236 238 241;
+  --sf-panel-header-border: 164 172 182;
+
+  --sf-tabs-bg: 214 217 222;
+  --sf-tabs-border: 164 172 182;
+  --sf-tab-fg: 78 86 97;
+  --sf-tab-hover-bg: 236 238 241;
+  --sf-tab-active-bg: 236 238 241;
+  --sf-tab-active-fg: 0 74 153;
+  --sf-tab-active-border: 0 74 153;
+
+  --sf-segment-bg: 255 255 255;
+  --sf-segment-border: 164 172 182;
+  --sf-segment-item-fg: 78 86 97;
+  --sf-segment-active-bg: 221 233 248;
+  --sf-segment-active-fg: 0 74 153;
+
+  --sf-button-border: 164 172 182;
+  --sf-button-hover-bg: 242 244 247;
+  --sf-button-pressed-bg: 226 230 235;
+  --sf-button-selected-bg: 221 233 248;
+  --sf-button-selected-fg: 0 74 153;
+  --sf-button-selected-border: 112 156 208;
+
+  --sf-input-bg: 255 255 255;
+  --sf-input-fg: 15 18 22;
+  --sf-input-border: 164 172 182;
+
+  --sf-badge-bg: 250 251 252;
+  --sf-badge-fg: 78 86 97;
+  --sf-badge-border: 164 172 182;
+
+  --sf-table-bg: 255 255 255;
+  --sf-table-header-bg: 214 217 222;
+  --sf-table-header-fg: 15 18 22;
+  --sf-table-header-border: 164 172 182;
+  --sf-table-row-border: 164 172 182;
+  --sf-table-value: 0 74 153;
+  --sf-table-alarm-fg: 180 22 22;
+
+  --sf-terminal-bg: 255 255 255;
+  --sf-terminal-fg: 15 18 22;
+  --sf-terminal-muted: 78 86 97;
+  --sf-terminal-rx: 0 74 153;
+  --sf-terminal-tx: 168 78 0;
+  --sf-terminal-event: 16 116 48;
+  --sf-terminal-divider: 164 172 182;
+
+  --sf-terminal-dark-bg: 13 17 23;
+  --sf-terminal-dark-fg: 220 228 236;
+  --sf-terminal-dark-muted: 139 148 158;
+  --sf-terminal-dark-rx: 63 185 80;
+  --sf-terminal-dark-tx: 240 136 62;
+  --sf-terminal-dark-event: 88 166 255;
+  --sf-terminal-dark-divider: 38 48 61;
+
+  --sf-shadow-control: inset 0 1px 0 rgb(255 255 255 / 0.88), 0 1px 1px rgb(15 23 42 / 0.04);
+  --sf-shadow-control-hover: inset 0 1px 0 rgb(255 255 255 / 0.92), 0 1px 2px rgb(15 23 42 / 0.08);
+  --sf-shadow-control-active: inset 0 1px 2px rgb(15 23 42 / 0.12);
+  --sf-shadow-panel: none;
+  --sf-shadow-popover: 0 4px 12px rgb(15 23 42 / 0.16);
+  --sf-shadow-dialog: 0 8px 24px rgb(15 23 42 / 0.24);
+  --sf-shadow-inset: inset 0 1px 2px rgb(15 23 42 / 0.06);
+  --sf-shadow-segment-active: none;
+  --sf-shadow-tab-active: inset 0 2px 0 rgb(0 74 153), 0 1px 0 rgb(236 238 241);
+  --sf-topbar-shadow: none;
+  --sf-rail-section-shadow: none;
+
+  --sf-glass-opacity: 1;
+  --sf-topbar-backdrop: none;
+  --sf-backdrop: rgb(3 8 15 / 0.68);
+  --sf-rail-heading-border: 1px dotted rgb(164 172 182);
+  --sf-table-column-border: 1px solid rgb(164 172 182);
+  --sf-table-stripe: rgb(236 238 241 / 0.55);
+  --sf-table-hover: rgb(0 74 153 / 0.06);
+  --sf-table-alarm-bg: rgb(180 22 22 / 0.1);
+  --sf-terminal-hover: rgb(0 74 153 / 0.05);
+  --sf-terminal-selected: rgb(0 74 153 / 0.12);
+  --sf-terminal-dark-hover: rgb(22 29 39);
+  --sf-terminal-dark-selected: rgb(88 166 255 / 0.16);
+}
+
+:root[data-ui-theme='industrial'][data-theme='dark'] {
+  --background: 12 15 18;
+  --foreground: 224 231 238;
+  --card: 20 25 31;
+  --card-foreground: 224 231 238;
+  --popover: 20 25 31;
+  --popover-foreground: 224 231 238;
+  --primary: 76 166 255;
+  --primary-foreground: 8 19 32;
+  --secondary: 28 35 43;
+  --secondary-foreground: 224 231 238;
+  --muted: 24 31 38;
+  --muted-foreground: 150 162 175;
+  --accent: 22 46 74;
+  --accent-foreground: 154 206 255;
+  --destructive: 238 68 68;
+  --destructive-foreground: 18 6 6;
+  --success: 46 194 106;
+  --success-foreground: 6 22 12;
+  --warning: 230 162 46;
+  --warning-foreground: 24 14 2;
+  --info: 76 166 255;
+  --info-foreground: 8 19 32;
+  --border: 56 66 78;
+  --input: 56 66 78;
+  --ring: 76 166 255;
+
+  --sf-chassis: 12 15 18;
+  --sf-well: 9 12 15;
+  --sf-panel: 20 25 31;
+  --sf-elevated: 28 35 43;
+  --sf-bezel: 56 66 78;
+  --sf-ink: 224 231 238;
+  --sf-muted: 150 162 175;
+  --sf-subtle: 98 110 124;
+  --sf-cyan: 76 166 255;
+  --sf-amber: 230 162 46;
+  --sf-emerald: 46 194 106;
+  --sf-vermilion: 242 92 92;
+  --sf-violet: 178 148 255;
+
+  --sf-surface: 20 25 31;
+  --sf-surface-dim: 12 15 18;
+  --sf-surface-bright: 34 42 52;
+  --sf-surface-container-lowest: 9 12 15;
+  --sf-surface-container-low: 16 20 25;
+  --sf-surface-container: 20 25 31;
+  --sf-surface-container-high: 28 35 43;
+  --sf-surface-container-highest: 36 45 55;
+  --sf-on-surface: 224 231 238;
+  --sf-on-surface-variant: 150 162 175;
+  --sf-primary-container: 20 48 80;
+  --sf-on-primary-container: 172 214 255;
+  --sf-secondary-container: 28 35 43;
+  --sf-on-secondary-container: 224 231 238;
+  --sf-tertiary: 230 162 46;
+  --sf-on-tertiary: 24 14 2;
+  --sf-tertiary-container: 62 42 10;
+  --sf-on-tertiary-container: 255 206 122;
+
+  --sf-topbar-bg: 24 32 42;
+  --sf-topbar-fg: 216 224 232;
+  --sf-topbar-muted: 154 166 180;
+  --sf-topbar-border: 12 16 21;
+  --sf-topbar-button-bg: 35 46 60;
+  --sf-topbar-button-fg: 216 224 232;
+  --sf-topbar-button-border: 59 73 91;
+  --sf-topbar-button-hover: 46 60 78;
+
+  --sf-footer-bg: 24 32 42;
+  --sf-footer-fg: 200 210 220;
+  --sf-footer-muted: 154 166 180;
+  --sf-footer-border: 12 16 21;
+  --sf-footer-emphasis: 255 183 87;
+
+  --sf-rail-bg: 20 25 31;
+  --sf-rail-border: 56 66 78;
+  --sf-rail-section-bg: 20 25 31;
+  --sf-rail-section-border: 56 66 78;
+
+  --sf-panel-bg: 20 25 31;
+  --sf-panel-border: 56 66 78;
+  --sf-panel-header-bg: 20 25 31;
+  --sf-panel-header-border: 56 66 78;
+
+  --sf-tabs-bg: 12 15 18;
+  --sf-tabs-border: 56 66 78;
+  --sf-tab-fg: 150 162 175;
+  --sf-tab-hover-bg: 20 25 31;
+  --sf-tab-active-bg: 20 25 31;
+  --sf-tab-active-fg: 76 166 255;
+  --sf-tab-active-border: 76 166 255;
+
+  --sf-segment-bg: 9 12 15;
+  --sf-segment-border: 56 66 78;
+  --sf-segment-item-fg: 150 162 175;
+  --sf-segment-active-bg: 20 48 80;
+  --sf-segment-active-fg: 132 195 255;
+
+  --sf-button-border: 56 66 78;
+  --sf-button-hover-bg: 34 43 53;
+  --sf-button-pressed-bg: 24 31 39;
+  --sf-button-selected-bg: 20 48 80;
+  --sf-button-selected-fg: 132 195 255;
+  --sf-button-selected-border: 62 118 178;
+
+  --sf-input-bg: 9 12 15;
+  --sf-input-fg: 224 231 238;
+  --sf-input-border: 56 66 78;
+
+  --sf-badge-bg: 28 35 43;
+  --sf-badge-fg: 150 162 175;
+  --sf-badge-border: 56 66 78;
+
+  --sf-table-bg: 9 12 15;
+  --sf-table-header-bg: 20 25 31;
+  --sf-table-header-fg: 224 231 238;
+  --sf-table-header-border: 56 66 78;
+  --sf-table-row-border: 42 51 61;
+  --sf-table-value: 76 166 255;
+  --sf-table-alarm-fg: 242 92 92;
+
+  --sf-terminal-bg: 9 12 15;
+  --sf-terminal-fg: 224 231 238;
+  --sf-terminal-muted: 150 162 175;
+  --sf-terminal-rx: 76 166 255;
+  --sf-terminal-tx: 230 162 46;
+  --sf-terminal-event: 46 194 106;
+  --sf-terminal-divider: 56 66 78;
+
+  --sf-terminal-dark-bg: 13 17 23;
+  --sf-terminal-dark-fg: 220 228 236;
+  --sf-terminal-dark-muted: 139 148 158;
+  --sf-terminal-dark-rx: 63 185 80;
+  --sf-terminal-dark-tx: 240 136 62;
+  --sf-terminal-dark-event: 88 166 255;
+  --sf-terminal-dark-divider: 38 48 61;
+
+  --sf-shadow-control: none;
+  --sf-shadow-control-hover: none;
+  --sf-shadow-control-active: none;
+  --sf-shadow-panel: none;
+  --sf-shadow-popover: 0 6px 18px rgb(0 0 0 / 0.45);
+  --sf-shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.6);
+  --sf-shadow-inset: none;
+  --sf-shadow-segment-active: none;
+  --sf-shadow-tab-active: inset 0 2px 0 rgb(76 166 255), 0 1px 0 rgb(20 25 31);
+  --sf-topbar-shadow: none;
+  --sf-rail-section-shadow: none;
+
+  --sf-glass-opacity: 1;
+  --sf-topbar-backdrop: none;
+  --sf-backdrop: rgb(3 8 15 / 0.76);
+  --sf-rail-heading-border: 1px dotted rgb(56 66 78);
+  --sf-table-column-border: 1px solid rgb(42 51 61);
+  --sf-table-stripe: rgb(20 25 31 / 0.65);
+  --sf-table-hover: rgb(76 166 255 / 0.08);
+  --sf-table-alarm-bg: rgb(238 68 68 / 0.14);
+  --sf-terminal-hover: rgb(76 166 255 / 0.06);
+  --sf-terminal-selected: rgb(76 166 255 / 0.15);
+  --sf-terminal-dark-hover: rgb(22 29 39);
+  --sf-terminal-dark-selected: rgb(88 166 255 / 0.18);
+}

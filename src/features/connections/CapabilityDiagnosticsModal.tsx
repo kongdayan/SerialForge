@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { useBench, sessionAt, useRefresh } from '../../stores/workbench';
 import { Modal } from '../Modal';
+import { DialogBody } from '../../components/ui/dialog';
+import { Button } from '../../components/ui/button';
 
 export function isolationIdle() {
   for (let i = 0; i < useBench.getState().count; i++) {
@@ -14,6 +16,7 @@ export function isolationIdle() {
   }
   return true;
 }
+
 function detect() {
   const ua = navigator.userAgent;
   const android = /Android/i.test(ua);
@@ -69,6 +72,7 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
   const [info] = useState(detect);
   const [ports, setPorts] = useState('—');
   const [copy, setCopy] = useState('');
+
   useEffect(() => {
     let active = true;
     navigator.serial?.getPorts?.().then(
@@ -83,6 +87,7 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
       active = false;
     };
   }, []);
+
   const path = [
     runtime.transport.label,
     runtime.transport === serial &&
@@ -97,6 +102,7 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
   ]
     .filter(Boolean)
     .join(' · ');
+
   const rows = Object.entries(info.flags).map(([name, ok]) => [name, ok ? '可用' : '不可用']);
   const report = [
     ...rows,
@@ -105,16 +111,18 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
     ['当前可用', info.available],
     ['Active Fallback Path', path],
   ];
+
   return (
     <Modal title="硬件与运行时能力诊断" compact close={close}>
-      <section className="rail-block">
+      <DialogBody className="grid gap-3">
         <dl className="grid gap-2">
           {report.map(([name, value]) => (
             <div key={name} className="flex justify-between gap-3">
-              <dt className="shrink-0 text-muted">{name}</dt>
+              <dt className="shrink-0 text-muted-foreground">{name}</dt>
               <dd
                 className={
-                  'text-right ' + (value === '可用' ? 'text-emerald' : value === '不可用' ? 'text-amber' : '')
+                  'text-right ' +
+                  (value === '可用' ? 'text-success' : value === '不可用' ? 'text-warning' : '')
                 }
               >
                 {value}
@@ -122,8 +130,9 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
             </div>
           ))}
         </dl>
-        <button
-          className="accent"
+        <Button
+          variant="accent"
+          size="sm"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(report.map((row) => row.join(' · ')).join('\n'));
@@ -133,12 +142,13 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
             }
           }}
         >
-          <Copy />
+          <Copy aria-hidden="true" />
           复制诊断信息
-        </button>
+        </Button>
         {!globalThis.crossOriginIsolated && (
           <>
-            <button
+            <Button
+              size="sm"
               disabled={
                 !isolationIdle() || !navigator.serviceWorker || location.protocol === 'file:' || !!isolation
               }
@@ -154,12 +164,14 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
               }}
             >
               启用跨源隔离 (SAB 极速模式)
-            </button>
-            <small>{isolation || '需断开所有会话并停止录制，仅支持 HTTPS 或 localhost'}</small>
+            </Button>
+            <small className="text-muted-foreground">
+              {isolation || '需断开所有会话并停止录制，仅支持 HTTPS 或 localhost'}
+            </small>
           </>
         )}
         {copy && <span role="status">{copy}</span>}
-      </section>
+      </DialogBody>
     </Modal>
   );
 }
