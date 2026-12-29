@@ -2,12 +2,14 @@ import { TextCodec } from '../encoding/textCodec';
 import { RxRules } from '../matcher/RxRules';
 import type { Captures } from '../matcher/TypedRxMatcher';
 import { fireWater, JustFloatParser } from './vofa';
-import type { Channel, Value, OpenThingProfile } from '../../../profiles/schema/openThingSchema';
+import type { Channel, Value, OpenThingProfile, Operation } from '../../../profiles/schema/openThingSchema';
 import { genericSerialProfile } from '../../../profiles/builtin/genericSerialProfile';
 import { nowUs } from '../../transport/types';
 import { MASK, redact, secretKeys } from '../template/ProtocolTemplateEngine';
 
 export interface Frame {
+  epoch?: number;
+  written?: boolean;
   frameId: number;
   direction: 'rx' | 'tx' | 'event';
   kind: 'log' | 'telemetry' | 'ack' | 'error';
@@ -95,6 +97,8 @@ export class BoundedStreamDemuxer {
   private floats?: JustFloatParser;
   private csv: boolean;
   pendingId?: string;
+  pendingOperation?: Operation;
+  pendingEcho?: string;
   constructor(input: Channel[] | OpenThingProfile = genericSerialProfile) {
     const profile = Array.isArray(input) ? { ...genericSerialProfile, channels: input } : input;
     this.channels = profile.channels;
@@ -105,9 +109,9 @@ export class BoundedStreamDemuxer {
       this.floats = new JustFloatParser(profile.justFloatChannels ?? 4);
   }
   setRules(profile: OpenThingProfile) {
-    this.secrets = secretKeys(profile.attributes);
     const items = [...profile.attributes, ...profile.actions];
     this.rules = new RxRules(items);
+    this.secrets = secretKeys(profile.attributes);
     this.ids.clear();
     for (const item of items) {
       this.ids.set(item.key, item.id);
@@ -167,7 +171,7 @@ export class BoundedStreamDemuxer {
     const csv = this.csv ? fireWater(frame.text, this.channels) : undefined;
     if (csv) return Object.assign(frame, { kind: 'telemetry' as const, samples: csv });
     Object.assign(frame, parse(frame.text.trim(), this.channels, this.ids));
-    this.rules.apply(frame, this.pendingId);
+    if (frame.text !== this.pendingEcho) this.rules.apply(frame, this.pendingId, this.pendingOperation);
     return frame;
   }
   flush(time = nowUs()) {

@@ -1,7 +1,8 @@
+import { DeviceItemEditorModal } from '../thing-model/DeviceItemEditorModal';
 import { Modal } from '../Modal';
 import { useState } from 'react';
 import { Copy, Download } from 'lucide-react';
-import { configure, update, useBench } from '../../stores/workbench';
+import { patchProfileItems, update, useBench } from '../../stores/workbench';
 import { BoundedStreamDemuxer } from '../../core/protocol/demux/BoundedStreamDemuxer';
 import { TypedRxMatcher } from '../../core/protocol/matcher/TypedRxMatcher';
 import { encodeText } from '../../core/protocol/encoding/textCodec';
@@ -41,8 +42,11 @@ function close() {
 export function BindAttributeModal() {
   const { binding, profile } = useBench();
   const [id, setId] = useState(binding?.id ?? '');
+  const [failure, fail] = useState('');
   const [template, setTemplate] = useState(binding?.template ?? '');
   if (!binding) return null;
+  if (!profile.attributes.some((a) => a.id === binding.id))
+    return <DeviceItemEditorModal binding={binding} close={close} />;
   const item = profile.attributes.find((a) => a.id === id) ?? profile.attributes[0];
   let error = '';
   try {
@@ -80,16 +84,27 @@ export function BindAttributeModal() {
           />
         </Field>
         <div className="row justify-between">
-          <span className="text-destructive">{error}</span>
+          <span className="text-destructive">{error || failure}</span>
           <Button
             variant="default"
             disabled={!!error || !item}
             onClick={() => {
-              if (item)
-                configure({
-                  profile: changeItem(profile, { ...item, rx: { ...item.rx, response: template } }),
-                });
-              close();
+              try {
+                if (item)
+                  patchProfileItems(
+                    changeItem(profile, {
+                      ...item,
+                      rx: {
+                        ...item.rx,
+                        response: template,
+                        unsolicited: item.rx?.unsolicited === template ? undefined : item.rx?.unsolicited,
+                      },
+                    }),
+                  );
+                close();
+              } catch (e) {
+                fail(String(e));
+              }
             }}
           >
             保存绑定
@@ -100,13 +115,20 @@ export function BindAttributeModal() {
   );
 }
 
-export function simulateRx(profile: OpenThingProfile, item: Item, text: string, seq?: number) {
+export function simulateRx(
+  profile: OpenThingProfile,
+  item: Item,
+  text: string,
+  seq?: number,
+  op: Operation = operations(item)[0]!,
+) {
   const demux = new BoundedStreamDemuxer({ ...profile, enabledDemuxers: ['line-matcher', 'ndjson'] });
   demux.pendingId = item.id;
+  demux.pendingOperation = op;
   const captures: unknown[] = [];
   let ack = false,
     hasValue = false;
-  const completion = item.transaction.completion;
+  const completion = item.operations?.[op]?.completion ?? item.transaction.completion;
   for (const f of demux.push(encodeText(text + '\n', profile.encoding))) {
     if ((f.id && f.id !== item.id) || f.seq !== seq) continue;
     if (f.captures || f.value !== undefined) captures.push(f.captures ?? f.value);
@@ -124,17 +146,27 @@ const names = { response: '响应', success: '确认', error: '错误', unsolici
 
 function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }) {
   const { profile, templates } = useBench();
+  const [failure, fail] = useState('');
   const [tx, setTx] = useState(txSource(profile, item, op));
   const [rx, setRx] = useState(item.rx ?? {});
-  const [reply, setReply] = useState(() => exampleRx(profile, item));
+  const [reply, setReply] = useState(() => exampleRx(profile, item, undefined, op));
   const [draft, setDraft] = useState(() => {
     const v = sampleValue(item);
     return typeof v === 'object' ? JSON.stringify(v) : String(v);
   });
-  const [completion, setCompletion] = useState(item.transaction.completion);
+  const [completion, setCompletion] = useState(
+    item.operations?.[op]?.completion ?? item.transaction.completion,
+  );
   const shared = templates[profile.dialect][op];
   const overrides = { ...item.tx, [op]: tx === shared ? undefined : tx };
-  const edited = { ...item, tx: overrides, rx, transaction: { ...item.transaction, completion } };
+  const edited = {
+    ...item,
+    tx: overrides,
+    rx,
+    ...(item.operations
+      ? { operations: { ...item.operations, [op]: { ...item.operations[op], completion } } }
+      : { transaction: { ...item.transaction, completion } }),
+  };
   const next = changeItem(profile, edited);
   let error = '',
     packet,
@@ -158,7 +190,7 @@ function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }
       templates: templates[profile.dialect],
       seq: 1,
     });
-    simulation = simulateRx(next, edited, reply, packet.seq);
+    simulation = simulateRx(next, edited, reply, packet.seq, op);
   } catch (e) {
     error = e instanceof SyntaxError ? '请输入有效的 JSON 草稿' : String(e);
   }
@@ -169,7 +201,7 @@ function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }
         <section>
           <h3 className="text-warning">
             TX · {profile.dialect.toUpperCase()} / {profile.encoding}{' '}
-            {profile.dialect === 'hex' ? '' : profile.eol}
+            {profile.dialect === 'hex' ? '' : (packet?.eol ?? profile.eol)}
           </h3>
           <Field>
             <span>发送模板</span>
@@ -252,14 +284,18 @@ function LabEditor({ item, op, tab }: { item: Item; op: Operation; tab: string }
         </section>
       </div>
       <div className="row p-4 border-t border-border">
-        <span className="text-destructive">{error}</span>
+        <span className="text-destructive">{error || failure}</span>
         <span className="spacer" />
         <Button
           variant="default"
           disabled={!!error}
           onClick={() => {
-            configure({ profile: next });
-            close();
+            try {
+              patchProfileItems(next);
+              close();
+            } catch (e) {
+              fail(String(e));
+            }
           }}
         >
           保存模板

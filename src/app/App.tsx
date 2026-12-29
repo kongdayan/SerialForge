@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import { TopInstrumentBar } from '../features/connections/TopInstrumentBar';
 import { LeftRail } from '../features/connections/LeftRail';
+import { SharedProfileBanner } from '../features/thing-model/DeviceDiscoveryHub';
 import { ThingModelPanel, PreviewBar } from '../features/thing-model/ThingModelPanel';
 import { OscilloscopeCanvas } from '../renderers/scope/OscilloscopeCanvas';
 import { StreamConsole } from '../renderers/terminal/StreamConsole';
@@ -69,12 +70,7 @@ export function App({ viewer }: { viewer?: RemoteViewerSession } = {}) {
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    target.isContentEditable
-  );
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 function LocalWorkbench() {
@@ -184,6 +180,7 @@ function LocalWorkbench() {
             split={split}
             onToggleSplit={() => setSplit(!split)}
           />
+          {view !== 'model' && <SharedProfileBanner />}
           <div
             id="module"
             role="tabpanel"

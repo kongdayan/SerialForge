@@ -105,6 +105,9 @@ export function QuickCommands({ onOpenLibrary }: { onOpenLibrary?: () => void })
             const canSend = !runtime.readOnly && runtime.state === 'connected' && !!text;
             return (
               <div className="row" key={i}>
+                {runtime.transport.kind !== 'simulator' && defaultQuickSlots.some((s) => s.text === text) && (
+                  <span className="text-muted-foreground">演示示例</span>
+                )}
                 <Input
                   density="xs"
                   mono={false}

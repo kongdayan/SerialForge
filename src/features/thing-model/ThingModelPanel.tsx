@@ -1,3 +1,7 @@
+import { DeviceDiscoveryHub } from './DeviceDiscoveryHub';
+import { DeviceItemEditorModal } from './DeviceItemEditorModal';
+import type { Item } from '../../profiles/profileValidation';
+import type { PassiveBinding } from '../../profiles/hardwareProfileStore';
 import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import type { Attribute, Dialect, Operation, Value } from '../../profiles/schema/openThingSchema';
@@ -151,12 +155,29 @@ function Editor({ a }: { a: Attribute }) {
   );
 }
 
+function EditItem({ target }: { target: Item | PassiveBinding }) {
+  const [open, set] = useState(false);
+  const source = useBench((s) => s.source);
+  if (source === 'replay' || (source === 'simulator' && !('ruleId' in target))) return null;
+  return (
+    <>
+      <Button size="xs" onClick={() => set(true)}>
+        编辑
+      </Button>
+      {open && <DeviceItemEditorModal target={target} close={() => set(false)} />}
+    </>
+  );
+}
+
 function AttributeRow({ a }: { a: Attribute }) {
   const runtime = useBench((s) => s.runtime);
   const state = runtime.items[a.id]!;
   const writable = a.access.includes('set');
   const view = () =>
-    select({ id: a.id, operation: writable && state.draftValue !== undefined ? 'set' : 'get' });
+    select({
+      id: a.id,
+      operation: writable && (!a.access.includes('get') || state.draftValue !== undefined) ? 'set' : 'get',
+    });
   return (
     <article className="param-row" onMouseEnter={view}>
       <strong className="truncate" title={a.name}>
@@ -181,13 +202,15 @@ function AttributeRow({ a }: { a: Attribute }) {
       <div className="param-ops">
         {a.access.includes('get') && <TxButton id={a.id} op="get" />}
         {writable && <TxButton id={a.id} op="set" />}
+        <EditItem target={a} />
       </div>
     </article>
   );
 }
 
 export function ThingModelPanel() {
-  const { runtime, dialect, templates, live, profile } = useBench();
+  const { runtime, dialect, templates, live, profile, source } = useBench();
+  const hardware = source !== 'simulator' && source !== 'replay';
   const [group, setGroup] = useState('all');
   const [open, setOpen] = useState(false);
   const attributes = profile.attributes.filter((a) => group === 'all' || a.group === group);
@@ -200,11 +223,7 @@ export function ThingModelPanel() {
         <span className="text-muted-foreground">格式:</span>
         <ToggleGroup variant="compact" aria-label="协议格式">
           {(Object.keys(dialects) as Dialect[]).map((key) => (
-            <ToggleGroupItem
-              key={key}
-              active={key === dialect}
-              onClick={() => configure({ dialect: key })}
-            >
+            <ToggleGroupItem key={key} active={key === dialect} onClick={() => configure({ dialect: key })}>
               {dialects[key]}
             </ToggleGroupItem>
           ))}
@@ -263,46 +282,73 @@ export function ThingModelPanel() {
           </div>
         </div>
       )}
-      <div className="param-table" key={group}>
-        <div className="param-head">
-          <span>参数 / 动作</span>
-          <span>键名标识</span>
-          <span>当前值</span>
-          <span>设定值输入</span>
-          <span>状态</span>
-          <span>操作</span>
+      {hardware && <DeviceDiscoveryHub />}
+      {(!hardware || !!(profile.attributes.length + profile.actions.length + runtime.bindings.length)) && (
+        <div className="param-table" key={group}>
+          <div className="param-head">
+            <span>参数 / 动作</span>
+            <span>键名标识</span>
+            <span>当前值</span>
+            <span>设定值输入</span>
+            <span>状态</span>
+            <span>操作</span>
+          </div>
+          {runtime.bindings
+            .filter((b) => group === 'all' || group === b.group)
+            .map((b) => {
+              const point = runtime.extractor.points.get(b.ruleId),
+                v = point?.stats.value;
+              return (
+                <article key={b.id} className="param-row">
+                  <strong>{b.name}</strong>
+                  <code>{b.id}</code>
+                  <div className="param-val">
+                    <b>{typeof v === 'number' ? v.toFixed(point?.rule.precision ?? 2) : (v ?? '—')}</b>{' '}
+                    {b.unit}
+                  </div>
+                  <span className="text-muted-foreground">
+                    {point?.rule.name ?? '测点已移除，请重新关联'}
+                  </span>
+                  <Badge tone="info">仅上报</Badge>
+                  <div className="param-ops">
+                    <EditItem target={b} />
+                  </div>
+                </article>
+              );
+            })}
+          {attributes.map((a) => (
+            <AttributeRow key={a.id} a={a} />
+          ))}
+          {actions.map((a) => {
+            const txStatus = runtime.items[a.id]!.txStatus;
+            return (
+              <article
+                className="param-row"
+                key={a.id}
+                onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
+              >
+                <strong className="truncate">{a.name}</strong>
+                <code className="text-muted-foreground truncate">{a.id}</code>
+                <div className="param-val text-muted-foreground">—</div>
+                <div className="text-muted-foreground">动作指令（点击右侧执行）</div>
+                <Badge tone={statusToneMap[txStatus]} className={txStatus}>
+                  {statuses[txStatus]}
+                </Badge>
+                <div className="param-ops">
+                  <TxButton id={a.id} op="exec" />
+                  <EditItem target={a} />
+                </div>
+              </article>
+            );
+          })}
         </div>
-        {attributes.map((a) => (
-          <AttributeRow key={a.id} a={a} />
-        ))}
-        {actions.map((a) => {
-          const txStatus = runtime.items[a.id]!.txStatus;
-          return (
-            <article
-              className="param-row"
-              key={a.id}
-              onMouseEnter={() => select({ id: a.id, operation: 'exec' })}
-            >
-              <strong className="truncate">{a.name}</strong>
-              <code className="text-muted-foreground truncate">{a.id}</code>
-              <div className="param-val text-muted-foreground">—</div>
-              <div className="text-muted-foreground">动作指令（点击右侧执行）</div>
-              <Badge tone={statusToneMap[txStatus]} className={txStatus}>
-                {statuses[txStatus]}
-              </Badge>
-              <div className="param-ops">
-                <TxButton id={a.id} op="exec" />
-              </div>
-            </article>
-          );
-        })}
-      </div>
+      )}
     </Card>
   );
 }
 
 export function PreviewBar() {
-  const { preview, invalid, eol, dialect, profile, selection, mode } = useBench();
+  const { preview, invalid, eol, dialect, profile, selection, mode, manual } = useBench();
   const masked = preview?.previewText !== preview?.redactedPreviewText;
   const activeDialect =
     'quick' in selection
@@ -316,11 +362,11 @@ export function PreviewBar() {
       <Badge variant="topbar" mono>
         {activeDialect} · {activeDialect === 'HEX' ? 'BINARY' : profile.encoding.toUpperCase()}
       </Badge>
-      {preview ? (
+      {'manual' in selection && !manual.trim() ? (
+        <span className="text-muted-foreground grow">在终端输入指令或选择参数项以预览发送帧</span>
+      ) : preview ? (
         <>
-          <code>
-            {JSON.stringify(preview.redactedPreviewText).slice(1, -1).replaceAll('\\"', '"')}
-          </code>
+          <code>{JSON.stringify(preview.redactedPreviewText).slice(1, -1).replaceAll('\\"', '"')}</code>
           <span className="sf-num font-mono">{preview.byteLength} B</span>
           <code>HEX {masked ? '敏感字段已隐藏' : preview.hexPreview}</code>
         </>
@@ -328,7 +374,11 @@ export function PreviewBar() {
         <span className="text-warning grow">{invalid}</span>
       )}
       <span className="font-mono">
-        {'quick' in selection ? quickEol(selection, eol) : preview?.dialect === 'hex' ? 'NONE' : eol}
+        {'quick' in selection
+          ? quickEol(selection, eol)
+          : preview?.dialect === 'hex'
+            ? 'NONE'
+            : (preview?.eol ?? eol)}
       </span>
     </footer>
   );

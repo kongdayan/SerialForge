@@ -1,3 +1,4 @@
+import { AgentButton } from './LogRuleAgentModal';
 import { useState, useRef, useEffect } from 'react';
 import {
   binaryTypes,
@@ -12,11 +13,7 @@ import {
 import { formatHexBytes, parseHexBytes } from '../../core/protocol/hex';
 import { message, useBench, useRefresh } from '../../stores/workbench';
 import { download } from '../files';
-import {
-  MeasurementTable,
-  Toolbar,
-  type MeasurementRowView,
-} from '../../components/layout/workbench-shell';
+import { MeasurementTable, Toolbar, type MeasurementRowView } from '../../components/layout/workbench-shell';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { Checkbox, CheckboxField } from '../../components/ui/checkbox';
@@ -158,6 +155,12 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
   };
   const value = binary ? input.hex : input.text;
   const rule = toRule(d, editing?.id ?? 'preview');
+  if (editing?.mode === rule.mode) {
+    rule.preprocess = editing?.preprocess;
+    rule.numericOnly = editing?.numericOnly;
+    if (rule.mode === 'prefix' && editing.mode === 'prefix') rule.keyBoundary = editing.keyBoundary;
+    if (rule.mode === 'csv-column' && editing.mode === 'csv-column') rule.columns = editing.columns;
+  }
   let result = '未匹配',
     error = '';
   try {
@@ -284,10 +287,7 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
               <>
                 {field('pattern', d.regex ? '正则表达式 (第 1 组)' : '匹配模板')}
                 <CheckboxField className="row">
-                  <Checkbox
-                    checked={d.regex}
-                    onChange={(e) => set({ ...d, regex: e.target.checked })}
-                  />
+                  <Checkbox checked={d.regex} onChange={(e) => set({ ...d, regex: e.target.checked })} />
                   正则捕获
                 </CheckboxField>
               </>
@@ -324,10 +324,7 @@ function RuleEditor({ editing, done }: { editing?: ExtractorRule; done: () => vo
           {field('highAlarm', '报警上限')}
         </div>
         <CheckboxField>
-          <Checkbox
-            checked={d.plotInScope}
-            onChange={(e) => set({ ...d, plotInScope: e.target.checked })}
-          />
+          <Checkbox checked={d.plotInScope} onChange={(e) => set({ ...d, plotInScope: e.target.checked })} />
           在示波器中绘制数值
         </CheckboxField>
         <div className="row">
@@ -377,8 +374,14 @@ export function LiveDataExtractorPanel() {
   return (
     <Card as="section" className="extractor">
       <Toolbar>
+        <AgentButton />
         <strong className="font-mono">测点监控表 ({points.length}/32)</strong>
-        <DisclosureTrigger variant="secondary" size="xs" open={editorOpen} onClick={() => setEditorOpen(!editorOpen)}>
+        <DisclosureTrigger
+          variant="secondary"
+          size="xs"
+          open={editorOpen}
+          onClick={() => setEditorOpen(!editorOpen)}
+        >
           {editorOpen ? '▲ 收起规则栏' : '▼ 新建/编辑规则'}
         </DisclosureTrigger>
         <span className="spacer" />
@@ -433,7 +436,7 @@ export function LiveDataExtractorPanel() {
               <Button
                 size="xs"
                 onClick={() => {
-                  engine.points.delete(rule.id);
+                  engine.delete(rule.id);
                   saveExtractorRules(engine.rules());
                   redraw();
                   if (editing === rule) edit(undefined);

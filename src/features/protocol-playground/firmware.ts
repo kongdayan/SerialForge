@@ -1,35 +1,20 @@
-import type {
-  Action,
-  Attribute,
-  OpenThingProfile,
-  Operation,
-  Value,
-} from '../../profiles/schema/openThingSchema';
+import type { OpenThingProfile, Operation } from '../../profiles/schema/openThingSchema';
 import { defaults, ProtocolTemplateEngine } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { encodeText } from '../../core/protocol/encoding/textCodec';
 import { formatHexBytes } from '../../core/protocol/hex';
 import { ruleNames } from '../../core/protocol/matcher/RxRules';
 
-export type Item = Action | Attribute;
-export const operations = (item: Item): Operation[] => ('access' in item ? item.access : ['exec']);
-export function sampleValue(item: Item): Value {
-  if (!('type' in item)) return '';
-  if (item.type === 'number') return Math.max(item.min ?? -Infinity, Math.min(item.max ?? Infinity, 1));
-  if (item.type === 'composite')
-    return Object.fromEntries(
-      (item.fields ?? []).map((f) => [
-        f.key,
-        f.type === 'number'
-          ? (f.min ?? 1)
-          : 'example0'.padEnd(Math.min(1024, f.minLength ?? 0), '0').slice(0, f.maxLength),
-      ]),
-    );
-  return item.id.endsWith('.ip') ? '192.168.1.10' : 'demo';
-}
+import { operations, sampleValue, type Item } from '../../profiles/profileValidation';
+export { operations, sampleValue, type Item };
 export function txSource(p: OpenThingProfile, item: Item, op: Operation) {
   return item.tx?.[op] ?? p.templates?.[p.dialect]?.[op] ?? defaults[p.dialect][op];
 }
-export function exampleRx(p: OpenThingProfile, item: Item, value = sampleValue(item)) {
+export function exampleRx(
+  p: OpenThingProfile,
+  item: Item,
+  value = sampleValue(item),
+  op: Operation = operations(item)[0]!,
+) {
   const reported =
     typeof value === 'object'
       ? Object.fromEntries(
@@ -60,10 +45,13 @@ export function exampleRx(p: OpenThingProfile, item: Item, value = sampleValue(i
       return name === 'seq' ? '1' : (example[type!] ?? 'demo');
     });
   const lines: string[] = [];
-  if (rx?.response) lines.push(fill(rx.response));
-  else if ('type' in item)
-    lines.push((p.dialect === 'at' ? '+' + item.key + ':' : item.id + '=') + JSON.stringify(reported));
-  if (item.transaction.completion !== 'value-only') lines.push(fill(rx?.success ?? 'OK'));
+  const completion = item.operations?.[op]?.completion ?? item.transaction.completion;
+  if (completion !== 'ack-only') {
+    if (rx?.response) lines.push(fill(rx.response));
+    else if ('type' in item)
+      lines.push((p.dialect === 'at' ? '+' + item.key + ':' : item.id + '=') + JSON.stringify(reported));
+  }
+  if (completion !== 'value-only') lines.push(fill(rx?.success ?? 'OK'));
   return lines.join('\r\n');
 }
 const engine = new ProtocolTemplateEngine();
@@ -98,12 +86,12 @@ export function protocolMarkdown(p: OpenThingProfile) {
     '以下示例使用 seq = 1 和合成测试参数。RX 行以 CRLF 结束。',
   ];
   for (const { item, op, source, packet } of commands(p)) {
-    const rx = exampleRx(p, item) + '\r\n';
+    const rx = exampleRx(p, item, undefined, op) + '\r\n';
     lines.push(
       '',
       '## ' + op.toUpperCase() + ' ' + item.id + ' · ' + item.name,
       '',
-      item.transaction.completion +
+      (item.operations?.[op]?.completion ?? item.transaction.completion) +
         ' · ' +
         item.transaction.timeoutMs +
         ' ms · retries ' +
@@ -111,6 +99,7 @@ export function protocolMarkdown(p: OpenThingProfile) {
       '',
       '~~~text',
       'Template  ' + source,
+      'EOL  ' + (packet.eol ?? 'NONE'),
       'TX  ' + JSON.stringify(packet.previewText),
       'TX bytes  ' + packet.hexPreview,
       'RX  ' + JSON.stringify(rx),

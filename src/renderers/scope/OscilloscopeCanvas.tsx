@@ -3,7 +3,7 @@ import { ScopeAnalysis, type WindowData } from './ScopeAnalysis';
 import { TriggerEngine, type TriggerMode, type Edge } from './TriggerEngine';
 import { WebGlScopeRenderer } from './WebGlScopeRenderer';
 import { ScopeTrace } from './ScopeTrace';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Activity, Layers, Rows3, Pause, Play, Trash2 } from 'lucide-react';
 import { useBench, update, message } from '../../stores/workbench';
 import type { Channel } from '../../profiles/schema/openThingSchema';
@@ -22,7 +22,8 @@ type Point = { x: number; y: number };
 
 function palette(canvas: HTMLCanvasElement, channels: Channel[]) {
   const style = getComputedStyle(canvas);
-  const color = (name: string) => 'rgb(' + (style.getPropertyValue('--sf-' + name).trim() || '128 137 149') + ')';
+  const color = (name: string) =>
+    'rgb(' + (style.getPropertyValue('--sf-' + name).trim() || '128 137 149') + ')';
   return {
     ink: color('ink'),
     muted: color('muted'),
@@ -184,6 +185,12 @@ function render(
 
 export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } = {}) {
   const runtime = useBench((s) => remote ?? s.runtime);
+  const revision = () => ('extractorRevision' in runtime ? runtime.extractorRevision : 0);
+  const extractorRevision = useSyncExternalStore(
+    'extractor' in runtime ? runtime.extractor.subscribe : () => () => {},
+    revision,
+    revision,
+  );
   const { channels, tracks } = useMemo(() => {
     const channels = 'profile' in runtime ? [...runtime.profile.channels] : runtime.channels;
     const tracks = channels.map((_, index) => ({ ring: runtime.ring, index }));
@@ -201,7 +208,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
         tracks.push({ ring: trace, index: 0 });
       }
     return { channels, tracks };
-  }, [runtime]);
+  }, [runtime, extractorRevision]);
 
   const theme = useBench((s) => s.theme);
   const uiTheme = useBench((s) => s.uiTheme);
@@ -238,7 +245,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
   const selected = tracks[channel] ?? tracks[0]!;
   const trigger = useMemo(
     () => new TriggerEngine(mode, selected.index, edge, level),
-    [mode, channel, edge, level, seconds, runtime],
+    [mode, channel, edge, level, seconds, runtime, tracks],
   );
 
   function arm() {
@@ -496,10 +503,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
                   })
                 }
               >
-                <span
-                  className="channel-dot"
-                  style={{ backgroundColor: `rgb(var(--sf-${colorKey}))` }}
-                />
+                <span className="channel-dot" style={{ backgroundColor: `rgb(var(--sf-${colorKey}))` }} />
                 {ch.name}
               </Toggle>
             );
@@ -529,12 +533,7 @@ export function OscilloscopeCanvas({ remote }: { remote?: RemoteViewerSession } 
             </option>
           ))}
         </NativeSelect>
-        <Button
-          variant={paused ? 'accent' : 'secondary'}
-          size="xs"
-          onClick={pause}
-          title="空格键暂停或继续"
-        >
+        <Button variant={paused ? 'accent' : 'secondary'} size="xs" onClick={pause} title="空格键暂停或继续">
           {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
           {paused ? '继续' : '暂停'}
         </Button>

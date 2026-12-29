@@ -1,3 +1,4 @@
+import { AgentButton } from '../../features/extractor/LogRuleAgentModal';
 import type { RemoteViewerSession } from '../../core/tailcat/RemoteViewerSession';
 import { AtCommandLibraryPanel } from '../../features/at-library/AtCommandLibraryPanel';
 import { QuickCommands } from './QuickCommands';
@@ -63,6 +64,14 @@ const RecordLine = memo(function RecordLine({
             : line.includes('=')
               ? line.lastIndexOf('=') + 1
               : (numeric?.index ?? 0);
+      const quantity =
+        /([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(?:°C|℃|%|m?V|m?A|[kMG]?Hz|rpm|ms|dBm|k?Pa|lux|C)$/.exec(
+          line,
+        );
+      if (quantity) {
+        start = quantity.index;
+        end = start + quantity[1]!.length;
+      }
     }
     try {
       const template = synthesizeRxTemplate(line, { start, end });
@@ -372,6 +381,17 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
   return (
     <Card as="section" hidden={!active} className={'console' + (darkTerm ? ' dark-term' : '')}>
       <div className="row console-options">
+        {!remote && (
+          <AgentButton
+            hex={tab === 'hex'}
+            filter={(f) =>
+              (tab === 'telemetry'
+                ? f.kind === 'telemetry'
+                : !trimmedQuery || tab !== 'log' || f.kind !== 'telemetry') &&
+              f.text.toLowerCase().includes(trimmedQuery)
+            }
+          />
+        )}
         {!remote && (
           <Toggle
             variant={atLibraryOpen ? 'default' : 'accent'}

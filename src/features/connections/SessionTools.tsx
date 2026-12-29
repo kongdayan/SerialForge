@@ -33,7 +33,8 @@ export function PollControls() {
     <>
       <CheckboxField>
         <Checkbox
-          disabled={runtime.readOnly || runtime.state !== 'connected'}
+          title={!runtime.readable ? '当前配置没有可查询参数' : undefined}
+          disabled={runtime.readOnly || runtime.state !== 'connected' || !runtime.readable || runtime.probing}
           checked={runtime.polling}
           onChange={(e) => autoPoll(interval, e.target.checked)}
         />
@@ -76,7 +77,7 @@ export function ProtocolOptions() {
         <NativeSelect
           density="xs"
           value={profile.encoding}
-          disabled={runtime.recorder.active}
+          disabled={!idle || runtime.recorder.active}
           onChange={(e) => configure({ profile: { ...profile, encoding: e.target.value as Encoding } })}
         >
           {['utf-8', 'ascii', 'gbk'].map((x) => (
@@ -179,7 +180,9 @@ export function RecordControls() {
         <span className="spacer" />
         {remaining != null && (
           <small
-            className={(remaining < 32 * 1024 ** 2 ? 'text-warning' : 'text-muted-foreground') + ' font-normal'}
+            className={
+              (remaining < 32 * 1024 ** 2 ? 'text-warning' : 'text-muted-foreground') + ' font-normal'
+            }
           >
             {(remaining / 1024 ** 2).toFixed(0)} MiB
             {speed > 0 && ' · ' + Math.floor(remaining / speed / 60) + 'm'}
@@ -192,9 +195,7 @@ export function RecordControls() {
             disabled={recorder.active}
             checked={raw}
             onChange={(e) =>
-              setRaw(
-                e.target.checked && window.confirm('原始录制可能包含密码等敏感数据。确认保留原始字节？'),
-              )
+              setRaw(e.target.checked && window.confirm('原始录制可能包含密码等敏感数据。确认保留原始字节？'))
             }
           />
           原始字节（含敏感数据）

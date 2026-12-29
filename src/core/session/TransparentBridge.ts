@@ -17,10 +17,15 @@ export class TransparentBridge {
 
   start(a: SessionRuntime, b: SessionRuntime) {
     if (this.state === 'running') throw Error('已有透明桥接');
-    if (a === b || a.transport === b.transport || [a, b].some((r) => r.state !== 'connected' || r.readOnly))
+    if (
+      a === b ||
+      a.transport === b.transport ||
+      [a, b].some((r) => r.state !== 'connected' || r.readOnly || r.probing || r.bridging)
+    )
       throw Error('请选择两个不同且可写的已连接会话');
     this.stop();
     this.endpoints = [a, b];
+    a.bridging = b.bridging = true;
     this.state = 'running';
     this.controller = new AbortController();
     const { signal } = this.controller;
@@ -89,6 +94,7 @@ export class TransparentBridge {
   stop() {
     this.controller?.abort();
     this.unsubscribe.splice(0).forEach((fn) => fn());
+    for (const r of this.endpoints) r.bridging = false;
     this.endpoints = [];
     this.state = 'idle';
     this.diagnostic = '';

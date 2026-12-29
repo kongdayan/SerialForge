@@ -2,7 +2,15 @@ import { SessionSwitcher, TransportOptions } from './TransportOptions';
 import { PollControls, ProtocolOptions, ReplayControls, RecordControls } from './SessionTools';
 import { Cable, Unplug, Plug, RefreshCw, SlidersHorizontal, Radio, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { changeSource, pollAll, run, update, useBench, useRefresh, type Source } from '../../stores/workbench';
+import {
+  changeSource,
+  pollAll,
+  run,
+  update,
+  useBench,
+  useRefresh,
+  type Source,
+} from '../../stores/workbench';
 import type { SerialOpenOptions } from '../../core/transport/types';
 import { Rail, RailSection } from '../../components/layout/workbench-shell';
 import { Button } from '../../components/ui/button';
@@ -61,7 +69,12 @@ function SerialOptions({ connected }: { connected: boolean }) {
                     patch({ [key]: typeof settings[key] === 'number' ? +e.target.value : e.target.value })
                   }
                 >
-                  {[[7, 8], [1, 2], ['none', 'even', 'odd'], ['none', 'hardware']][i]!.map((v) => (
+                  {[
+                    [7, 8],
+                    [1, 2],
+                    ['none', 'even', 'odd'],
+                    ['none', 'hardware'],
+                  ][i]!.map((v) => (
                     <option key={v} value={v}>
                       {v}
                     </option>
@@ -193,9 +206,9 @@ export function LeftRail() {
         <TransportOptions />
         {(source === 'serial' ||
           source === 'usb' ||
-          (source === 'websocket' &&
-            websocket.options.protocol === 'sforge-v1' &&
-            !websocket.readOnly)) && <SerialOptions key={runtime.sessionEpoch} connected={connected} />}
+          (source === 'websocket' && websocket.options.protocol === 'sforge-v1' && !websocket.readOnly)) && (
+          <SerialOptions key={runtime.sessionEpoch} connected={connected} />
+        )}
         <Button
           variant={idle ? 'default' : 'destructive-outline'}
           size="default"
@@ -292,7 +305,12 @@ export function LeftRail() {
                 runtime.interFrameDelayMs = Math.min(5000, Math.max(0, +e.target.value));
               }}
             />
-            <Button size="xs" disabled={!connected} onClick={pollAll}>
+            <Button
+              size="xs"
+              disabled={!connected || runtime.readOnly || !runtime.readable || runtime.probing}
+              title={!runtime.readable ? '当前配置没有可查询参数' : undefined}
+              onClick={pollAll}
+            >
               <RefreshCw aria-hidden="true" />
               全部读取
             </Button>

@@ -38,6 +38,7 @@ export interface CompiledTxPacket {
   readonly operation?: Operation;
   readonly seq?: number;
   readonly dialect?: Dialect;
+  readonly eol?: Eol;
   readonly pendingValue?: Value;
 }
 export interface CompileOptions {
@@ -67,8 +68,7 @@ export function redact(text: string, secrets?: ReadonlySet<string>) {
       if (secrets.has(match[1]!.toLowerCase())) return '[redacted]';
   }
   // Manual commands and device echoes can carry positional credentials.
-  if (/^(?:AT\+NET_AUTH=|\+NET_AUTH:|set\s+net\.auth\s+)\s*"/i.test(text))
-    return 'net.auth ' + MASK;
+  if (/^(?:AT\+NET_AUTH=|\+NET_AUTH:|set\s+net\.auth\s+)\s*"/i.test(text)) return 'net.auth ' + MASK;
   return text.replace(
     /((?:["']?\b(?:pwd|password|passwd|psk|secret|token|api[_-]?key)["']?)\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|[^\r\n]*)/gi,
     (_, key: string) => key + '"' + MASK + '"' + (_.endsWith(')') ? ')' : ''),
@@ -134,8 +134,11 @@ function parseTemplate(source: string): Node[] {
   if (!source.trim() || source.length > 4096) throw Error('模板长度应为 1–4096');
   const nodes: Node[] = [];
   let offset = 0;
-  for (const match of source.matchAll(/\{\{\s*(?:(atQuoted|cliEscaped)\s+)?(\w+)\s*\}\}/g)) {
-    nodes.push({ literal: source.slice(offset, match.index) }, { variable: match[2]!, escape: match[1] });
+  for (const match of source.matchAll(/\{\{\s*(?:(atQuoted|cliEscaped)\s+|(raw:))?(\w+)\s*\}\}/g)) {
+    nodes.push(
+      { literal: source.slice(offset, match.index) },
+      { variable: match[3]!, escape: match[1] ?? match[2] },
+    );
     offset = match.index + match[0].length;
   }
   nodes.push({ literal: source.slice(offset) });
@@ -208,6 +211,7 @@ export class ProtocolTemplateEngine {
     seq = 1,
     timestamp = Date.now(),
   }: CompileOptions) {
+    eol = item.operations?.[operation]?.eol ?? eol;
     const attribute = 'access' in item ? item : undefined;
     if (operation === 'exec' ? attribute : !attribute?.access.includes(operation))
       throw Error('物模型不支持该操作');
@@ -264,6 +268,18 @@ export class ProtocolTemplateEngine {
       });
     }
     const ast = parseTemplate(source);
+    if (
+      ast.some(
+        (n) =>
+          'variable' in n &&
+          n.escape === 'raw:' &&
+          (n.variable !== 'value' ||
+            dialect === 'ndjson' ||
+            typeof value === 'object' ||
+            /[\x00-\x1f\x7f\u2028\u2029]/.test(String(value))),
+      )
+    )
+      throw Error('raw:value 仅允许单行标量');
     const render = (v?: Value) => {
       const vars = variables(v);
       if (dialect === 'ndjson') return appendEol(jsonTemplate(ast, vars), eol);
@@ -272,6 +288,7 @@ export class ProtocolTemplateEngine {
           if ('literal' in n) return n.literal;
           const x = vars.get(n.variable);
           if (x === undefined) throw Error('缺少变量 ' + n.variable);
+          if (n.escape === 'raw:') return String(x);
           if (n.escape) return JSON.stringify(String(x));
           if (n.variable === 'jsonValue') return JSON.stringify(x);
           if (typeof x === 'object' && x !== null) {
@@ -300,6 +317,7 @@ export class ProtocolTemplateEngine {
       id: item.id,
       operation,
       dialect,
+      eol,
       seq: requestSeq,
       pendingValue: masked,
     });

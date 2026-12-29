@@ -1,3 +1,4 @@
+import { normalizeText, type TextPreprocess } from './TextNormalization';
 import { parseHexBytes } from '../protocol/hex';
 import { TypedRxMatcher } from '../protocol/matcher/TypedRxMatcher';
 import { RingBuffer } from '../telemetry/RingBuffer';
@@ -17,6 +18,8 @@ const readers = {
 export type BinaryType = keyof typeof readers;
 export const binaryTypes = Object.keys(readers) as BinaryType[];
 export type ExtractorRule = {
+  preprocess?: TextPreprocess;
+  numericOnly?: boolean;
   id: string;
   name: string;
   unit?: string;
@@ -27,9 +30,9 @@ export type ExtractorRule = {
   highAlarm?: number;
   plotInScope?: boolean;
 } & (
-  | { mode: 'prefix'; prefix: string }
+  | { mode: 'prefix'; prefix: string; keyBoundary?: boolean }
   | { mode: 'json-path'; path: string }
-  | { mode: 'csv-column'; colIndex: number; delimiter: ',' | ';' | 'whitespace' }
+  | { mode: 'csv-column'; colIndex: number; columns?: number; delimiter: ',' | ';' | 'whitespace' }
   | { mode: 'pattern'; pattern: string; regex?: boolean }
   | { mode: 'binary-offset'; header?: string; byteOffset: number; dataType: BinaryType }
 );
@@ -68,7 +71,9 @@ function compileText(
     case 'prefix': {
       const key = required(r.prefix);
       return (line) => {
-        const at = line.indexOf(key);
+        let at = line.indexOf(key);
+        while (r.keyBoundary && at > 0 && !/[\s,;]/.test(line[at - 1]!))
+          at = line.indexOf(key, at + key.length);
         if (at < 0) return;
         const rest = line.slice(at + key.length).trimStart();
         if (rest.startsWith('"')) return /^"([^"]*)"/.exec(rest)?.[1];
@@ -90,11 +95,17 @@ function compileText(
     }
     case 'csv-column':
       checkInt(r.colIndex, 1, 32);
-      return (line) =>
-        line
+      return (line) => {
+        const cells = line
           .trim()
-          .split(r.delimiter === 'whitespace' ? /\s+/ : r.delimiter, r.colIndex)
-          [r.colIndex - 1]?.trim();
+          .split(r.delimiter === 'whitespace' ? /\s+/ : r.delimiter, (r.columns ?? r.colIndex) + 1);
+        if (
+          r.columns &&
+          (cells.length !== r.columns || cells.some((c) => decimal.exec(c.trim())?.[0] !== c.trim()))
+        )
+          return;
+        return cells[r.colIndex - 1]?.trim();
+      };
     case 'pattern': {
       const source = required(r.pattern);
       if (r.regex) {
@@ -128,14 +139,24 @@ function empty(): Stats {
 
 export class Measurement {
   stats = empty();
-  readonly trace?: RingBuffer;
+  private buffer?: RingBuffer;
+  get trace() {
+    if (this.rule.plotInScope) return (this.buffer ??= new RingBuffer([this.rule.id], this.capacity));
+  }
+  get traceBytes() {
+    return this.buffer?.byteLength ?? 0;
+  }
+  release() {
+    this.buffer = undefined;
+    this.reset();
+  }
   readonly readText?: ReturnType<typeof compileText>;
   private header = new Uint8Array();
   private tail = new Uint8Array();
   private width = 0;
   constructor(
     readonly rule: ExtractorRule,
-    capacity: number,
+    private readonly capacity: number,
   ) {
     required(rule.id);
     required(rule.name);
@@ -151,8 +172,10 @@ export class Measurement {
         this.header.length,
         rule.byteOffset + (rule.dataType.endsWith('8') ? 1 : rule.dataType.includes('16') ? 2 : 4),
       );
-    } else this.readText = compileText(rule);
-    if (rule.plotInScope) this.trace = new RingBuffer([rule.id], capacity);
+    } else {
+      this.readText = compileText(rule);
+      if (!this.readText) throw Error('未知测点类型');
+    }
   }
   reset() {
     this.stats = empty();
@@ -160,7 +183,7 @@ export class Measurement {
   }
   clearStream() {
     this.tail = new Uint8Array();
-    this.trace?.clear();
+    this.buffer?.clear();
   }
   // A header gives a synchronization point even across USB transfers. Without
   // a header there is no length information, so each transfer is one frame.
@@ -215,7 +238,7 @@ export class Measurement {
         const last = this.trace.length ? this.trace.time(this.trace.total - 1) : time;
         this.trace.push(Math.max(time, last), { [r.id]: value }, frameId);
       }
-    } else if (typeof raw === 'string') {
+    } else if (typeof raw === 'string' && !r.numericOnly) {
       s.value = raw.slice(0, 4096);
       s.status = '正常';
     } else return;
@@ -224,8 +247,49 @@ export class Measurement {
 }
 export const EXTRACTOR_STORAGE_KEY = 'serialforge.extractorRules.v2';
 
+// Direct edits and batch replacements share the same revision stream.
+class MeasurementMap extends Map<string, Measurement> {
+  constructor(private changed: () => void) {
+    super();
+  }
+  override set(id: string, p: Measurement) {
+    super.set(id, p);
+    this.changed();
+    return this;
+  }
+  override delete(id: string) {
+    const removed = super.delete(id);
+    if (removed) this.changed();
+    return removed;
+  }
+  override clear() {
+    super.clear();
+    this.changed();
+  }
+  commit(next: Map<string, Measurement>) {
+    super.clear();
+    for (const [id, p] of next) super.set(id, p);
+    this.changed();
+  }
+}
+
 export class CustomExtractorEngine {
-  readonly points = new Map<string, Measurement>();
+  revision = 0;
+  private listeners = new Set<() => void>();
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  private changed() {
+    this.revision++;
+    this.listeners.forEach((fn) => fn());
+  }
+  readonly points = new MeasurementMap(() => this.changed());
+  delete(id: string) {
+    this.points.delete(id);
+  }
   constructor(
     rules: ExtractorRule[] = [],
     // Even with 32 plotted rules, live and frozen traces together use <3 MiB
@@ -238,9 +302,16 @@ export class CustomExtractorEngine {
     return Array.from(this.points.values(), (p) => ({ ...p.rule }));
   }
   replaceRules(rules: ExtractorRule[]) {
-    const next = new CustomExtractorEngine(rules, this.capacity);
-    this.points.clear();
-    for (const [id, point] of next.points) this.points.set(id, point);
+    this.applyBatch(rules, 'replace');
+  }
+  applyBatch(rules: ExtractorRule[], mode: 'append' | 'replace') {
+    const next = mode === 'append' ? new Map(this.points) : new Map<string, Measurement>();
+    if (next.size + rules.length > 32) throw Error('最多添加 32 个测点');
+    for (const r of rules) {
+      if (next.has(r.id)) throw Error('重复测点 ' + r.id);
+      next.set(r.id, new Measurement({ ...r }, this.capacity));
+    }
+    this.points.commit(next);
   }
   set(rule: ExtractorRule) {
     if (!this.points.has(rule.id) && this.points.size >= 32) throw Error('最多添加 32 个测点');
@@ -248,7 +319,7 @@ export class CustomExtractorEngine {
   }
   get traceBytes() {
     let bytes = 0;
-    for (const p of this.points.values()) bytes += p.trace?.byteLength ?? 0;
+    for (const p of this.points.values()) bytes += p.traceBytes;
     return bytes;
   }
   reset() {
@@ -263,8 +334,31 @@ export class CustomExtractorEngine {
         /* Non-JSON lines can still match text rules. */
       }
     }
+    // Generated rules usually share normalization; decode each variant once per line.
+    let normalized: { text: string; json?: unknown }[] | undefined;
     for (const p of this.points.values()) {
-      if (p.readText) p.accept(p.readText(line, json), time, frameId);
+      if (!p.readText) continue;
+      const opts = p.rule.preprocess;
+      if (!opts) {
+        p.accept(p.readText(line, json), time, frameId);
+        continue;
+      }
+      const key = (opts.stripAnsi ? 1 : 0) | (opts.stripTimestamp ? 2 : 0) | (opts.stripLogLevel ? 4 : 0);
+      normalized ??= [];
+      let input = normalized[key];
+      if (!input) {
+        const text = normalizeText(line, opts);
+        input = normalized[key] = { text };
+        if (text === line) input.json = json;
+        else if (/^\s*[\[{]/.test(text)) {
+          try {
+            input.json = JSON.parse(text);
+          } catch {
+            /* Other text rules may match. */
+          }
+        }
+      }
+      p.accept(p.readText(input.text, input.json), time, frameId);
     }
   }
   processBytes(bytes: Uint8Array, time = 0, frameId = 0) {
@@ -277,8 +371,7 @@ export function loadExtractorRules(): ExtractorRule[] {
     const raw = globalThis.localStorage?.getItem(EXTRACTOR_STORAGE_KEY);
     if (!raw) return defaultRules.map((r) => ({ ...r }));
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 32)
-      return defaultRules.map((r) => ({ ...r }));
+    if (!Array.isArray(parsed) || parsed.length > 32) return defaultRules.map((r) => ({ ...r }));
     const validated = new CustomExtractorEngine(parsed as ExtractorRule[], 16);
     return validated.rules();
   } catch {
@@ -288,8 +381,9 @@ export function loadExtractorRules(): ExtractorRule[] {
 
 export function saveExtractorRules(rules: ExtractorRule[]) {
   try {
-    globalThis.localStorage?.setItem(EXTRACTOR_STORAGE_KEY, JSON.stringify(rules));
+    globalThis.localStorage.setItem(EXTRACTOR_STORAGE_KEY, JSON.stringify(rules));
+    return true;
   } catch {
-    /* Ignore quota / private-mode storage restrictions */
+    return false;
   }
 }

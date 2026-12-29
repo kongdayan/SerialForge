@@ -27,6 +27,12 @@ export class TxScheduler {
     private transmit: (packet: CompiledTxPacket, signal: AbortSignal) => Promise<void>,
     public interFrameDelayMs = 20,
   ) {}
+  quiet(ms: number) {
+    this.nextWrite = Math.max(this.nextWrite, performance.now() + ms);
+  }
+  get busy() {
+    return this.running || this.depth > 0;
+  }
   get depth() {
     return this.queue.length;
   }
@@ -53,16 +59,21 @@ export class TxScheduler {
     if (this.running) return;
     this.running = true;
     while (this.depth) {
-      const wait = this.nextWrite - performance.now();
-      if (wait > 0)
+      // A late ACK can extend the quiet window while a job is waiting.
+      while (this.depth && !this.queue[0]?.signal?.aborted && this.nextWrite > performance.now()) {
+        const signal = this.queue[0]?.signal;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, wait);
-          this.wake = () => {
+          const done = () => {
             clearTimeout(timer);
+            signal?.removeEventListener('abort', done);
             resolve();
           };
+          const timer = setTimeout(done, Math.ceil(this.nextWrite - performance.now()));
+          this.wake = done;
+          signal?.addEventListener('abort', done, { once: true });
         });
-      this.wake = undefined;
+        this.wake = undefined;
+      }
       const job = this.queue.shift();
       if (!job) break;
       if (job.signal?.aborted) {
@@ -79,7 +90,7 @@ export class TxScheduler {
       } catch (error) {
         job.reject(error);
       }
-      this.nextWrite = performance.now() + this.interFrameDelayMs;
+      this.quiet(this.interFrameDelayMs);
     }
     this.running = false;
   }

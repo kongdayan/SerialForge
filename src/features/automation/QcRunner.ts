@@ -183,7 +183,20 @@ export class QcRunner {
       progress?.({ ...report, rows: report.rows.slice() });
       return row.status === 'PASS';
     }
-    for (const step of steps) if (!(await execute(step))) break;
+    if (r.probing || r.qcActive) throw Error('会话忙');
+    function preflight(steps: Step[]) {
+      for (const s of steps) {
+        if (s.kind === 'repeat') preflight(s.steps);
+        if (s.kind === 'read' || s.kind === 'exec') r.compile(s.id, s.kind === 'read' ? 'get' : 'exec');
+      }
+    }
+    preflight(steps);
+    r.qcActive = true;
+    try {
+      for (const step of steps) if (!(await execute(step))) break;
+    } finally {
+      r.qcActive = false;
+    }
     return report;
   }
 }

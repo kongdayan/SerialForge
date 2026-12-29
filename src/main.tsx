@@ -3,7 +3,7 @@ import { takeRemoteViewerRoute } from './core/tailcat/RemoteViewerSession';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
-import { importProfile, restoreUiPreferences, run, sessions } from './stores/workbench';
+import { update, useBench, importProfile, restoreUiPreferences, run, sessions } from './stores/workbench';
 import { decodeProfileHash } from './profiles/urlCodec';
 import './styles/workbench.css';
 
@@ -12,7 +12,12 @@ restoreUiPreferences();
 // Start only the local demo. A hardware connection always needs a user gesture.
 const viewer = takeRemoteViewerRoute();
 if (!viewer && location.hash.startsWith('#profile=')) {
-  void run(async () => importProfile(await decodeProfileHash(location.hash)));
+  const initial = useBench.getState().runtime;
+  void run(async () => {
+    const pendingSharedProfile = await decodeProfileHash(location.hash);
+    update({ pendingSharedProfile });
+    if (initial === useBench.getState().runtime) importProfile(pendingSharedProfile, 'shared');
+  });
 } else if (!viewer) void run(() => sessions.simulator.connect());
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

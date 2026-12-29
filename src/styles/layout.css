@@ -508,7 +508,7 @@ input.short {
 .param-head,
 .param-row {
   display: grid;
-  grid-template-columns: 132px 136px 128px minmax(180px, 1fr) 64px 108px;
+  grid-template-columns: 132px 136px 128px minmax(180px, 1fr) 64px 162px;
   align-items: center;
   gap: 8px;
   padding: 3px 10px;
@@ -793,4 +793,37 @@ input.short {
   .preview code:first-of-type {
     display: none;
   }
+}
+
+.sf-dialog.sf-dialog-wide {
+  width: min(1140px, 96vw);
+  white-space: normal;
+}
+.m9-results {
+  max-height: 42dvh;
+}
+.m9-results .sf-input {
+  min-width: 64px;
+}
+.m9-results .sf-input[type='text'] {
+  max-width: 170px;
+}
+.m9-preview {
+  max-height: 180px;
+  overflow: auto;
+}
+.m9-discovery-list {
+  max-height: 48dvh;
+  overflow: auto;
+  padding-right: 4px;
+}
+.m9-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(242px, 100%), 1fr));
+}
+.m9-grid > button {
+  white-space: normal;
+  height: auto;
+  min-height: var(--sf-toolbar-height);
 }

@@ -8,7 +8,19 @@ import { cleanProfile } from '../profiles/urlCodec';
 import { create } from 'zustand';
 import { useEffect, useReducer } from 'react';
 import { SessionRuntime } from '../core/session/SessionRuntime';
-import { loadExtractorRules } from '../core/extractor/CustomExtractorEngine';
+import {
+  assignedProfile,
+  checkBindings,
+  type PassiveBinding,
+  type ProfileOrigin,
+} from '../profiles/hardwareProfileStore';
+import { validateItems } from '../profiles/profileValidation';
+import {
+  CustomExtractorEngine,
+  saveExtractorRules,
+  type ExtractorRule,
+  loadExtractorRules,
+} from '../core/extractor/CustomExtractorEngine';
 import { WebSerialTransport } from '../core/transport/serial/WebSerialTransport';
 import { GenericSerialSimulatorTransport } from '../core/transport/simulator/GenericSerialSimulatorTransport';
 import { serialDefaults, type SerialOpenOptions } from '../core/transport/types';
@@ -22,7 +34,7 @@ import {
 import { Priority } from '../core/transaction/TxScheduler';
 import type { Eol } from '../core/protocol/eol';
 import type { Dialect, Operation, Value, OpenThingProfile } from '../profiles/schema/openThingSchema';
-import { genericSerialProfile as profile } from '../profiles/builtin/genericSerialProfile';
+
 import { DEFAULT_UI_PREFERENCES, type UiAppearance, type UiThemeId, type UiThemeMode } from '../themes/types';
 import {
   loadUiPreferences,
@@ -35,7 +47,7 @@ import { getUiTheme } from '../themes/registry';
 
 export const maxSessions = 4;
 export const bridge = new TransparentBridge();
-function createSlot(initialProfile = profile) {
+function createSlot() {
   const transports = {
     simulator: new GenericSerialSimulatorTransport(),
     serial: new WebSerialTransport(),
@@ -47,8 +59,25 @@ function createSlot(initialProfile = profile) {
   const initialRules = deferLocalRules ? undefined : loadExtractorRules();
   const runtimes = Object.fromEntries(
     Object.entries(transports).map(([name, transport]) => {
-      const rt = new SessionRuntime(transport, initialProfile, 20, maxSessions);
-      if (initialRules) rt.extractor.replaceRules(initialRules);
+      const rt = new SessionRuntime(transport, undefined, 20, maxSessions);
+      if (initialRules) {
+        rt.extractor.replaceRules(initialRules);
+        const saved = assignedProfile(name);
+        if (saved) {
+          try {
+            const profile = cleanProfile(saved.profile);
+            validateItems(profile);
+            checkBindings([...profile.attributes, ...profile.actions], saved.bindings);
+            const restored = new SessionRuntime(transport, profile, 20, maxSessions);
+            restored.extractor.replaceRules(mergeRules(initialRules, saved.rules));
+            restored.bindings = saved.bindings;
+            restored.origin = 'saved';
+            return [name, restored];
+          } catch {
+            /* Invalid assignments leave hardware unconfigured. */
+          }
+        }
+      }
       return [name, rt];
     }),
   ) as Record<keyof typeof transports, SessionRuntime>;
@@ -93,6 +122,7 @@ interface Workbench {
   signals: { dtr: boolean; rts: boolean; brk: boolean };
   source: Source;
   profile: OpenThingProfile;
+  pendingSharedProfile?: OpenThingProfile;
   playground: boolean;
   binding?: { template: string; line: string; id?: string };
   capture?: Capture;
@@ -135,7 +165,7 @@ function initialState(slot: ReturnType<typeof createSlot>, index: number): Workb
     manual: '',
     checksum: 'none',
     mode: 'ASCII',
-    selection: { id: 'ch1.value', operation: 'get' },
+    selection: deriveSelection(profile),
     error: '',
     notice: '',
     feedbackOpen:
@@ -195,11 +225,13 @@ export function sessionAt(index: number) {
 }
 function focusSession(next: Workbench) {
   const current = read();
+  current.runtime.cancelProbe();
   parked.set(current.index, current);
   parked.delete(next.index);
   update(
     {
       ...next,
+      pendingSharedProfile: current.pendingSharedProfile,
       count: Math.max(current.count, next.count),
       notice: current.notice,
       feedbackOpen: current.feedbackOpen,
@@ -213,7 +245,7 @@ function focusSession(next: Workbench) {
 }
 export function addSession() {
   const { count } = read();
-  if (count < maxSessions) focusSession(initialState(createSlot(structuredClone(profile)), count));
+  if (count < maxSessions) focusSession(initialState(createSlot(), count));
 }
 export function switchSession(index: number) {
   const target = parked.get(index);
@@ -289,13 +321,17 @@ function refreshPreview(selection: Selection) {
 export function configure(changes: Partial<Workbench>) {
   if (changes.profile || changes.dialect || changes.eol || changes.templates) {
     const current = read();
-    const { dialect, eol, templates, runtime } = { ...current, ...changes };
-    const profile = { ...(changes.profile ?? current.profile), dialect, eol, templates };
-    runtime.configure(profile);
-    changes = { ...changes, profile };
+    const { runtime } = current;
+    const input = changes.profile ?? current.profile;
+    const dialect = changes.dialect ?? input.dialect,
+      eol = changes.eol ?? input.eol;
+    const templates =
+      changes.templates ?? (changes.profile ? { ...defaults, ...input.templates } : current.templates);
+    runtime.configure({ ...input, dialect, eol, templates });
+    changes = { ...changes, dialect, eol, templates, profile: runtime.profile };
   }
   update(changes);
-  refreshPreview(read().selection);
+  refreshPreview(currentSelection());
 }
 export function draft(id: string, value: Value) {
   read().runtime.items[id]!.draftValue = value;
@@ -326,17 +362,20 @@ export function autoPoll(interval: number, enabled: boolean) {
   update({ pollInterval: interval });
   runtime.setPolling(
     interval,
-    enabled ? (id) => compile({ id, operation: 'get' }, sessionAt(index)!) : undefined,
+    enabled && runtime.readable ? (id) => compile({ id, operation: 'get' }, sessionAt(index)!) : undefined,
   );
 }
-function activate(source: Source, runtime: SessionRuntime) {
-  const { profile } = runtime;
+function deriveSelection(profile: OpenThingProfile): Selection {
   const first = profile.attributes[0];
-  const selection: Selection = first
+  return first
     ? { id: first.id, operation: first.access[0] }
     : profile.actions[0]
       ? { id: profile.actions[0].id, operation: 'exec' }
       : { manual: true };
+}
+function activate(source: Source, runtime: SessionRuntime) {
+  const { profile } = runtime;
+  const selection = deriveSelection(profile);
   update({
     source,
     runtime,
@@ -353,7 +392,54 @@ function activate(source: Source, runtime: SessionRuntime) {
   });
   refreshPreview(selection);
 }
-export function importProfile(input: OpenThingProfile) {
+export function patchProfileItems(
+  patch: Partial<Pick<OpenThingProfile, 'attributes' | 'actions'>>,
+  bindings = read().runtime.bindings,
+) {
+  const { runtime } = read();
+  runtime.patchProfileItems(patch, bindings);
+  update({ profile: runtime.profile });
+  refreshPreview(currentSelection(true));
+}
+function currentSelection(selectFirst = false) {
+  const { selection, profile } = read();
+  if (!('id' in selection)) return selectFirst ? deriveSelection(profile) : selection;
+  const valid =
+    selection.operation === 'exec'
+      ? profile.actions.some((a) => a.id === selection.id)
+      : profile.attributes.some(
+          (a) => a.id === selection.id && a.access.some((op) => op === selection.operation),
+        );
+  return valid ? selection : deriveSelection(profile);
+}
+function mergeRules(current: ExtractorRule[], linked: ExtractorRule[]) {
+  return [...current.filter((r) => !linked.some((l) => l.id === r.id)), ...linked];
+}
+export function applyMeasurements(
+  rules: ExtractorRule[],
+  mode: 'append' | 'replace',
+  bindings: PassiveBinding[] = [],
+  items: Partial<Pick<OpenThingProfile, 'attributes' | 'actions'>> = {},
+) {
+  const { runtime } = read();
+  const trial = new CustomExtractorEngine(mode === 'append' ? runtime.extractor.rules() : [], 16);
+  trial.applyBatch(rules, mode);
+  const next = [
+    ...runtime.bindings.filter((b) => mode === 'append' || trial.points.has(b.ruleId)),
+    ...bindings,
+  ];
+  if (bindings.length || next.length !== runtime.bindings.length || items.attributes || items.actions)
+    patchProfileItems(items, next);
+  runtime.extractor.applyBatch(rules, mode);
+  if (!saveExtractorRules(runtime.extractor.rules())) notify('存储不可用，测点仅本页生效');
+  update({ runtime });
+}
+export function importProfile(
+  input: OpenThingProfile,
+  origin: ProfileOrigin = 'imported',
+  bindings: PassiveBinding[] = [],
+  linked: ExtractorRule[] = [],
+) {
   const {
     source,
     runtime,
@@ -361,15 +447,19 @@ export function importProfile(input: OpenThingProfile) {
   } = read();
   const currentRules = runtime.extractor.rules();
   const next = cleanProfile(input);
-  runtime.release();
+  validateItems(next);
+  checkBindings([...next.attributes, ...next.actions], bindings);
   const replacement = new SessionRuntime(runtime.transport, next, 20, maxSessions);
-  replacement.extractor.replaceRules(currentRules);
+  replacement.origin = origin;
+  replacement.bindings = bindings;
+  replacement.extractor.replaceRules(mergeRules(currentRules, linked));
+  runtime.release();
   sessions[source] = replacement;
   activate(source, sessions[source]);
 }
 export function loadReplay(capture: Capture) {
   if (read().source !== 'replay') throw Error('请先选择回放');
-  importProfile(capture.profile);
+  importProfile(capture.profile, 'capture');
   read().slot.transports.replay.capture = capture;
 }
 export function setDemux(mode: 'line' | 'firewater' | 'justfloat') {
@@ -391,22 +481,17 @@ export function setDemux(mode: 'line' | 'firewater' | 'justfloat') {
 export function changeSource(source: Source) {
   const {
     runtime,
-    profile,
-    source: previous,
     slot: { runtimes: sessions },
   } = read();
   void run(async () => {
-    const currentRules = runtime.extractor.rules();
+    const target = sessions[source];
+    const linked = target.extractor.rules().filter((r) => target.bindings.some((b) => b.ruleId === r.id));
+    const rules = mergeRules(runtime.extractor.rules(), linked);
+    if (rules.length > 32) throw Error('当前测点和目标配置绑定合计超过 32 个，请先精简测点');
     await runtime.disconnect();
     if (read().runtime !== runtime) return;
     runtime.release();
-    if (previous !== 'replay' && source !== 'replay') {
-      const next = sessions[source];
-      if (next.profile.channels !== profile.channels)
-        sessions[source] = new SessionRuntime(next.transport, profile, 20, maxSessions);
-      else next.configure(profile);
-    }
-    sessions[source].extractor.replaceRules(currentRules);
+    target.extractor.replaceRules(rules);
     activate(source, sessions[source]);
   });
 }

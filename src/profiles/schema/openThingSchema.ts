@@ -17,9 +17,11 @@ export const fieldSchema = z.object({
   min: z.number().optional(),
   max: z.number().optional(),
 });
+const completion = z.enum(['ack-only', 'value-and-ack', 'value-only']);
+const operationOptions = z.object({ eol: eolSchema.optional(), completion: completion.optional() });
 const transaction = z
   .object({
-    completion: z.enum(['ack-only', 'value-and-ack', 'value-only']),
+    completion,
     timeoutMs: z.number().int().positive(),
     idempotent: z.boolean(),
     retry: z.number().int().min(0).max(3),
@@ -34,8 +36,16 @@ const item = z.object({
   group: z.string(),
   tx: templates.partial().optional(),
   transaction,
+  operations: z
+    .object({
+      get: operationOptions.optional(),
+      set: operationOptions.optional(),
+      exec: operationOptions.optional(),
+    })
+    .optional(),
   rx: z
     .object({
+      pendingOnly: z.boolean().optional(),
       unsolicited: template.optional(),
       response: template.optional(),
       success: template.optional(),
