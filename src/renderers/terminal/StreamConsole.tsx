@@ -6,11 +6,12 @@ import type { ManualChecksum } from '../../core/protocol/template/ProtocolTempla
 import { parseAnsi } from './ansi';
 import { synthesizeRxTemplate } from '../../core/protocol/matcher/TypedRxMatcher';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { SendHorizontal } from 'lucide-react';
+import { ArrowDownToLine, SendHorizontal, X } from 'lucide-react';
 import {
   cycleManual,
   update,
   message,
+  notify,
   configure,
   dispatch,
   select,
@@ -142,6 +143,20 @@ const RecordLine = memo(function RecordLine({
       {!remote && frame.direction === 'rx' && line && (
         <button type="button" className="bind-btn" onClick={() => bind()}>
           绑定属性
+        </button>
+      )}
+      {(line || cols) && (
+        <button
+          type="button"
+          className="bind-btn copy-line-btn"
+          title="复制该帧文本"
+          onClick={() => {
+            const copyContent = cols ? `${cols.hex}  ${cols.ascii}` : line;
+            void navigator.clipboard?.writeText(copyContent);
+            notify('已复制该行日志');
+          }}
+        >
+          复制
         </button>
       )}
     </div>
@@ -396,17 +411,33 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
           黑底终端
         </CheckboxField>
         <span className="spacer" />
-        <Input
-          density="xs"
-          aria-label="过滤终端日志"
-          className="console-filter font-mono"
-          placeholder="过滤关键字..."
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setFollow(true);
-          }}
-        />
+        <div className="sf-filter-wrap">
+          <Input
+            density="xs"
+            aria-label="过滤终端日志"
+            className="console-filter font-mono"
+            placeholder="过滤关键字..."
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setFollow(true);
+            }}
+          />
+          {query && (
+            <button
+              type="button"
+              className="sf-filter-clear"
+              aria-label="清除日志过滤"
+              title="清除过滤关键字"
+              onClick={() => {
+                setQuery('');
+                setFollow(true);
+              }}
+            >
+              <X aria-hidden="true" />
+            </button>
+          )}
+        </div>
         <ToggleGroup variant="tabs-underline" aria-label="日志视图模式">
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => (
             <ToggleGroupItem
@@ -481,11 +512,49 @@ export function StreamConsole({ active = true, remote }: { active?: boolean; rem
                 {remote.welcome ? '主机未开启终端文本分享' : '正在等待主机数据…'}
               </p>
             )}
+            {totalCount === 0 && (!remote || remote.welcome?.disclosure.sanitizedTerminal) && (
+              <div className="sf-term-empty">
+                {trimmedQuery ? (
+                  <>
+                    <span>无匹配「{query.trim()}」的日志帧</span>
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        setQuery('');
+                        setFollow(true);
+                      }}
+                    >
+                      清除过滤
+                    </Button>
+                  </>
+                ) : (
+                  <span>
+                    {'state' in runtime && runtime.state !== 'connected'
+                      ? '尚未连接串口 · 在左侧选择传输方式并连接设备，或切换至内置仿真源体验'
+                      : '终端已就绪 · 等待串口收发数据…'}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="relative font-mono sf-num" style={{ height: totalCount * height }}>
               <div className="absolute min-w-full w-max" style={{ top: start * height }}>
                 {rows}
               </div>
             </div>
+            {!follow && totalCount > count && (
+              <Button
+                variant="accent"
+                size="xs"
+                className="sf-term-jump-latest"
+                onClick={() => {
+                  setFollow(true);
+                  if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+                }}
+              >
+                <ArrowDownToLine aria-hidden="true" />
+                回到最新帧
+              </Button>
+            )}
           </div>
           {remote ? (
             <footer className="tc-footer">只读远程终端 · 硬件发送已物理隔离</footer>

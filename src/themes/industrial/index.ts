@@ -3,8 +3,9 @@ import './theme.css';
 
 export default {
   id: 'industrial',
-  label: 'Industrial 工业经典',
-  description: '经典 PuTTY / minicom 零圆角高密度串口仪器界面',
+  shortLabel: '工业',
+  label: '工业 · IND',
+  description: '零圆角高密度串口仪器界面（借鉴 PuTTY / minicom）',
   order: 10,
   modes: ['light', 'dark'],
   preview: {

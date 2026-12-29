@@ -60,7 +60,7 @@ describe('Cupertino HIG desktop instrument', () => {
       });
       fireEvent.click(screen.getByLabelText('选择界面主题'));
       const dialog = within(screen.getByRole('dialog', { name: '外观与界面主题' }));
-      const option = dialog.getByRole('radio', { name: /Cupertino HIG 原生桌面/ });
+      const option = dialog.getByRole('radio', { name: /原生 · HIG/ });
       expect(option.getAttribute('aria-checked')).toBe('false');
       fireEvent.click(option);
 

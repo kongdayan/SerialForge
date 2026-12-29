@@ -7,6 +7,7 @@ import {
   configure,
   importProfile,
   loadReplay,
+  notify,
   run,
   setDemux,
   update,
@@ -145,6 +146,7 @@ export function ProtocolOptions() {
               const url = location.href.split('#')[0] + (await encodeProfileHash(profile));
               setLink(url);
               await navigator.clipboard?.writeText(url);
+              notify('已复制配置分享链接');
             })
           }
         >

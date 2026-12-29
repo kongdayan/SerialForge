@@ -23,8 +23,14 @@ import { Priority } from '../core/transaction/TxScheduler';
 import type { Eol } from '../core/protocol/eol';
 import type { Dialect, Operation, Value, OpenThingProfile } from '../profiles/schema/openThingSchema';
 import { genericSerialProfile as profile } from '../profiles/builtin/genericSerialProfile';
-import { DEFAULT_UI_PREFERENCES, type UiAppearance, type UiThemeId } from '../themes/types';
-import { loadUiPreferences, saveUiPreferences, syncRootThemeAttributes } from '../themes/appearance';
+import { DEFAULT_UI_PREFERENCES, type UiAppearance, type UiThemeId, type UiThemeMode } from '../themes/types';
+import {
+  loadUiPreferences,
+  resolveSystemAppearance,
+  resolveUiAppearance,
+  saveUiPreferences,
+  syncRootThemeAttributes,
+} from '../themes/appearance';
 import { getUiTheme } from '../themes/registry';
 
 export const maxSessions = 4;
@@ -103,7 +109,10 @@ interface Workbench {
   preview?: CompiledTxPacket;
   invalid?: string;
   error: string;
+  notice: string;
+  feedbackOpen: boolean;
   theme: UiAppearance;
+  themeMode: UiThemeMode;
   uiTheme: UiThemeId;
   live: boolean;
 }
@@ -128,7 +137,12 @@ function initialState(slot: ReturnType<typeof createSlot>, index: number): Workb
     mode: 'ASCII',
     selection: { id: 'ch1.value', operation: 'get' },
     error: '',
-    theme: DEFAULT_UI_PREFERENCES.theme,
+    notice: '',
+    feedbackOpen:
+      typeof globalThis.location?.search === 'string' &&
+      new URLSearchParams(globalThis.location.search).get('feedback') === '1',
+    theme: resolveUiAppearance(DEFAULT_UI_PREFERENCES.theme),
+    themeMode: DEFAULT_UI_PREFERENCES.theme,
     uiTheme: DEFAULT_UI_PREFERENCES.uiTheme,
     live: false,
   };
@@ -136,23 +150,43 @@ function initialState(slot: ReturnType<typeof createSlot>, index: number): Workb
 export const useBench = create<Workbench>(() => initialState(firstSlot, 0));
 export const update = useBench.setState;
 const read = useBench.getState;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+export function notify(text: string) {
+  if (noticeTimer) clearTimeout(noticeTimer);
+  update({ notice: text });
+  if (text) {
+    noticeTimer = setTimeout(() => {
+      if (read().notice === text) update({ notice: '' });
+    }, 2400);
+  }
+}
 export function restoreUiPreferences() {
   const prefs = loadUiPreferences();
-  update({ theme: prefs.theme, uiTheme: prefs.uiTheme });
-  syncRootThemeAttributes(prefs.uiTheme, prefs.theme);
+  const resolved = resolveUiAppearance(prefs.theme);
+  update({ themeMode: prefs.theme, theme: resolved, uiTheme: prefs.uiTheme });
+  syncRootThemeAttributes(prefs.uiTheme, resolved, prefs.theme);
 }
-export function setUiAppearance(theme: UiAppearance) {
+export function setUiAppearance(mode: UiThemeMode) {
   const { uiTheme } = read();
-  update({ theme });
-  saveUiPreferences({ uiTheme, theme });
-  syncRootThemeAttributes(uiTheme, theme);
+  const resolved = resolveUiAppearance(mode);
+  update({ themeMode: mode, theme: resolved });
+  saveUiPreferences({ uiTheme, theme: mode });
+  syncRootThemeAttributes(uiTheme, resolved, mode);
+}
+export function syncSystemAppearance() {
+  const { uiTheme, themeMode } = read();
+  if (themeMode !== 'system') return;
+  const resolved = resolveSystemAppearance();
+  update({ theme: resolved });
+  syncRootThemeAttributes(uiTheme, resolved, themeMode);
 }
 export function setUiTheme(id: UiThemeId) {
   const resolved = getUiTheme(id).id;
-  const { theme } = read();
-  update({ uiTheme: resolved });
-  saveUiPreferences({ uiTheme: resolved, theme });
-  syncRootThemeAttributes(resolved, theme);
+  const { themeMode } = read();
+  const resolvedAppearance = resolveUiAppearance(themeMode);
+  update({ uiTheme: resolved, theme: resolvedAppearance });
+  saveUiPreferences({ uiTheme: resolved, theme: themeMode });
+  syncRootThemeAttributes(resolved, resolvedAppearance, themeMode);
 }
 // Only the active workspace is subscribed by React. Parked runtimes keep streaming.
 const parked = new Map<number, Workbench>();
@@ -167,7 +201,10 @@ function focusSession(next: Workbench) {
     {
       ...next,
       count: Math.max(current.count, next.count),
+      notice: current.notice,
+      feedbackOpen: current.feedbackOpen,
       theme: current.theme,
+      themeMode: current.themeMode,
       uiTheme: current.uiTheme,
     },
     true,

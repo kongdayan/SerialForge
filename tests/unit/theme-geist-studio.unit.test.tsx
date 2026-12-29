@@ -69,7 +69,7 @@ describe('Geist Studio', () => {
       });
       fireEvent.click(screen.getByLabelText('选择界面主题'));
       const dialog = within(screen.getByRole('dialog', { name: '外观与界面主题' }));
-      const option = dialog.getByRole('radio', { name: /Geist Studio 极简研发/ });
+      const option = dialog.getByRole('radio', { name: /极简 · Geist/ });
       fireEvent.click(option);
 
       const root = document.documentElement;

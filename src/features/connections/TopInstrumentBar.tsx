@@ -3,7 +3,7 @@ import { activeShare } from '../../core/tailcat/TailcatShareHost';
 import { FactoryQcModal } from '../automation/FactoryQcModal';
 import { CapabilityDiagnosticsModal } from './CapabilityDiagnosticsModal';
 import { useState } from 'react';
-import { ClipboardCheck, ScanLine, Code, Download, Share2 } from 'lucide-react';
+import { ClipboardCheck, ScanLine, Code, Download, MessageSquareText, Share2 } from 'lucide-react';
 import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
 import { ConnectionStatus, InstrumentBar, ProductBrand } from '../../components/layout/instrument-bar';
 import { AppearanceSwitcher } from '../../components/layout/appearance-switcher';
@@ -142,12 +142,12 @@ export function TopInstrumentBar() {
           onClick={() => update({ playground: true })}
         >
           <Code aria-hidden="true" />
-          <span>协议与代码生成</span>
+          <span>协议工坊</span>
         </Button>
         <Button variant="toolbar" size="xs" asChild className="offline">
           <a
             aria-label="下载离线版"
-            title="下载离线版"
+            title="下载单文件离线版 HTML"
             href={
               location.protocol === 'file:'
                 ? location.href
@@ -158,8 +158,18 @@ export function TopInstrumentBar() {
             download="serialforge-offline.html"
           >
             <Download aria-hidden="true" />
-            <span>下载离线版</span>
+            <span>离线版</span>
           </a>
+        </Button>
+        <Button
+          variant="toolbar"
+          size="xs"
+          aria-label="意见反馈"
+          title="提交 GitHub Issue、发送反馈邮件至 support@anserlabs.com 或查看快捷键"
+          onClick={() => update({ feedbackOpen: true })}
+        >
+          <MessageSquareText aria-hidden="true" />
+          <span>反馈</span>
         </Button>
         <AppearanceSwitcher />
       </InstrumentBar>

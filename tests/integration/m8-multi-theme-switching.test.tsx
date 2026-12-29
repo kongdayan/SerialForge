@@ -88,7 +88,7 @@ describe('M8 multi-theme registry & live appearance switching integration', () =
 
     fireEvent.click(screen.getByLabelText('选择界面主题'));
     const dialog = within(screen.getByRole('dialog', { name: '外观与界面主题' }));
-    fireEvent.click(dialog.getByRole('radio', { name: /Cupertino HIG 原生桌面/ }));
+    fireEvent.click(dialog.getByRole('radio', { name: /原生 · HIG/ }));
     fireEvent.click(dialog.getByRole('button', { name: '深色' }));
 
     expect(document.documentElement.dataset.uiTheme).toBe('cupertino-hig');

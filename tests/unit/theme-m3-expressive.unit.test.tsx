@@ -64,7 +64,7 @@ describe('M3 Expressive', () => {
     });
     fireEvent.click(screen.getByLabelText('选择界面主题'));
     const dialog = within(screen.getByRole('dialog', { name: '外观与界面主题' }));
-    const option = dialog.getByRole('radio', { name: /M3 Expressive 灵动表现/ });
+    const option = dialog.getByRole('radio', { name: /灵动 · M3/ });
     fireEvent.click(option);
     expect(option.getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.dataset.uiTheme).toBe('m3-expressive');

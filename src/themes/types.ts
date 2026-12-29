@@ -8,9 +8,11 @@ export const UI_THEME_IDS = [
 export type UiThemeId = (typeof UI_THEME_IDS)[number];
 
 export type UiAppearance = 'light' | 'dark';
+export type UiThemeMode = UiAppearance | 'system';
 
 export interface UiThemeDefinition {
   readonly id: UiThemeId;
+  readonly shortLabel: string;
   readonly label: string;
   readonly description: string;
   readonly order: number;
@@ -23,7 +25,7 @@ export interface UiThemeDefinition {
 
 export interface UiPreferences {
   readonly uiTheme: UiThemeId;
-  readonly theme: UiAppearance;
+  readonly theme: UiThemeMode;
 }
 
 export const DEFAULT_UI_PREFERENCES = {

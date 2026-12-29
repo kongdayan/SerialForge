@@ -3,8 +3,9 @@ import './theme.css';
 
 export default {
   id: 'geist-studio',
-  label: 'Geist Studio 极简研发',
-  description: 'Linear / Vercel Geist 现代极简研发工作台，1px 精密细线与微阴影层次',
+  shortLabel: '极简',
+  label: '极简 · Geist',
+  description: 'Linear / Geist 现代极简工作台，1px 精密细线与微阴影',
   order: 30,
   modes: ['light', 'dark'],
   preview: {

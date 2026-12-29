@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { Radio } from 'lucide-react';
+import { CheckCircle2, MessageSquareText, Radio } from 'lucide-react';
 import type { RemoteViewerSession } from '../../core/tailcat/RemoteViewerSession';
 import { telemetryCsv } from '../../core/recording/SessionRecorder';
 import { StreamConsole } from '../../renderers/terminal/StreamConsole';
 import { OscilloscopeCanvas } from '../../renderers/scope/OscilloscopeCanvas';
-import { useRefresh } from '../../stores/workbench';
+import { update, useBench, useRefresh } from '../../stores/workbench';
+import { FeedbackModal } from '../feedback/FeedbackModal';
 import { download } from '../files';
 import { remaining } from './LiveShareModal';
 import { ConnectionStatus, InstrumentBar, ProductBrand } from '../../components/layout/instrument-bar';
@@ -104,6 +105,8 @@ function RemoteMetrics({ viewer }: { viewer: RemoteViewerSession }) {
 
 export function RemoteViewerWorkbench({ viewer, exit }: { viewer: RemoteViewerSession; exit: () => void }) {
   useRefresh(100);
+  const feedbackOpen = useBench((s) => s.feedbackOpen);
+  const notice = useBench((s) => s.notice);
   const [view, setView] = useState<RemoteTabKey>('console');
   const [hide, setHide] = useState(false);
   const [rail, setRail] = useState(false);
@@ -140,8 +143,29 @@ export function RemoteViewerWorkbench({ viewer, exit }: { viewer: RemoteViewerSe
               退出远程视图
             </Button>
           )}
+          <Button
+            variant="toolbar"
+            size="xs"
+            aria-label="意见反馈"
+            title="提交 GitHub Issue 或发邮件至 support@anserlabs.com"
+            onClick={() => update({ feedbackOpen: true })}
+          >
+            <MessageSquareText aria-hidden="true" />
+            <span>反馈</span>
+          </Button>
           <AppearanceSwitcher />
         </InstrumentBar>
+      }
+      overlays={
+        <>
+          {feedbackOpen && <FeedbackModal onClose={() => update({ feedbackOpen: false })} />}
+          {notice && (
+            <div role="status" aria-live="polite" data-testid="sf-toast" className="sf-toast">
+              <CheckCircle2 aria-hidden="true" />
+              <span>{notice}</span>
+            </div>
+          )}
+        </>
       }
     >
       <div className="bench" ref={bench}>

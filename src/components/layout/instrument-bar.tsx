@@ -10,7 +10,7 @@ export function InstrumentBar({ className, children, ...props }: React.HTMLAttri
   );
 }
 
-export function ProductBrand({ subtitle = 'SERIAL/CONSOLE' }: { subtitle?: string }) {
+export function ProductBrand({ subtitle = 'UART' }: { subtitle?: string }) {
   return (
     <div className="sf-brand brand">
       <span>SerialForge</span>
