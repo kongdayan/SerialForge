@@ -76,6 +76,10 @@ describe('Built-in Bluetooth / BLE AT Command Library Unit Suite', () => {
     expect(useBench.getState().preview?.byteLength).toBe(8);
     expect(writeSpy).not.toHaveBeenCalled();
 
+    // Fixed module config header (.at-fixed) is separated from the scrollable command list (.at-list)
+    expect(document.querySelector('.at-dock > .at-fixed')).toBeTruthy();
+    expect(document.querySelector('.at-dock > .at-list')).toBeTruthy();
+
     // Close button invokes onClose cleanly
     fireEvent.click(screen.getByLabelText('关闭 AT 指令库'));
     expect(onClose).toHaveBeenCalledTimes(1);

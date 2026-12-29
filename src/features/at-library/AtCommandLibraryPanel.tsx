@@ -72,9 +72,9 @@ export const AtCommandLibraryPanel = memo(function AtCommandLibraryPanel({
   const [moduleId, setModuleId] = useState('hm10');
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
-  const dock = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (dock.current) dock.current.scrollTop = 0;
+    if (listRef.current) listRef.current.scrollTop = 0;
   }, [moduleId, family, query]);
   const modules = bluetoothAtLibrary.filter((mod) => family === 'all' || mod.family === family);
   const selected = modules.find((mod) => mod.id === moduleId);
@@ -133,158 +133,160 @@ export const AtCommandLibraryPanel = memo(function AtCommandLibraryPanel({
   }
 
   return (
-    <aside ref={dock} className="at-dock" aria-label="蓝牙 / BLE 模组 AT 指令库">
-      <header>
-        <h3>
-          <Bluetooth />
-          蓝牙 / BLE 模组 AT 指令库
-          <span className="spacer" />
-          <span className="pill font-mono">{results.length} 条</span>
-          {onClose && (
-            <button className="icon" aria-label="关闭 AT 指令库" title="关闭 AT 指令库" onClick={onClose}>
-              <X />
-            </button>
+    <aside className="at-dock" aria-label="蓝牙 / BLE 模组 AT 指令库">
+      <div className="at-fixed">
+        <header>
+          <div className="row">
+            <Bluetooth className="text-cyan" />
+            <strong>蓝牙 / BLE 模组 AT 指令库</strong>
+            <span className="pill font-mono">{results.length} 条</span>
+            <span className="spacer" />
+            {onClose && (
+              <button className="icon" aria-label="关闭 AT 指令库" title="关闭 AT 指令库" onClick={onClose}>
+                <X />
+              </button>
+            )}
+          </div>
+          <div className="at-search">
+            <Search />
+            <input
+              type="search"
+              aria-label="搜索 AT 指令"
+              placeholder="搜指令 / 功能，如 UUID、波特率、广播、透传、MAC..."
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setNotice('');
+              }}
+            />
+          </div>
+          {notice && (
+            <p role="status" className="text-cyan at-notice">
+              {notice}
+            </p>
           )}
-        </h3>
-        <div className="at-search">
-          <Search />
-          <input
-            type="search"
-            aria-label="搜索 AT 指令"
-            placeholder="搜指令 / 功能，如 UUID、波特率、广播、透传、MAC..."
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setNotice('');
+        </header>
+        <div className="at-controls">
+          <FilterButtons
+            label="协议系列"
+            labels={familyLabels}
+            value={family}
+            onChange={(next) => {
+              setFamily(next);
+              chooseModule(
+                next === 'all' ? 'all' : bluetoothAtLibrary.find((mod) => mod.family === next)!.id,
+              );
             }}
           />
-        </div>
-        {notice && (
-          <p role="status" className="text-cyan">
-            {notice}
-          </p>
-        )}
-      </header>
-      <div className="at-controls">
-        <FilterButtons
-          label="协议系列"
-          labels={familyLabels}
-          value={family}
-          onChange={(next) => {
-            setFamily(next);
-            chooseModule(next === 'all' ? 'all' : bluetoothAtLibrary.find((mod) => mod.family === next)!.id);
-          }}
-        />
-        <select
-          aria-label="选择蓝牙或无线模块"
-          value={moduleId}
-          onChange={(e) => {
-            if (e.target.value === 'all') globalSearch();
-            else chooseModule(e.target.value);
-          }}
-        >
-          <option value="all">跨模块全局搜索</option>
-          {modules.map((mod) => (
-            <option key={mod.id} value={mod.id}>
-              {mod.name}
-            </option>
-          ))}
-        </select>
-        {query && (selected || family !== 'all') && (
-          <button className="accent" onClick={globalSearch}>
-            全局搜索全部 {bluetoothAtLibrary.length} 款模块
-          </button>
-        )}
-        {selected && (
-          <section className="at-sheet">
-            <strong>{selected.name}</strong>
-            <p className="text-muted">
-              {selected.vendor} · {selected.chip}
-            </p>
-            <div className="row flex-wrap">
-              <span>
-                默认串口 <b className="font-mono">{selected.defaultBaud} 8N1</b>
-              </span>
-              <span>
-                帧尾要求 <EolBadge none={selected.defaultEol === 'NONE'} />
-              </span>
-            </div>
-            <p>
-              <b>进入 AT 模式</b>　{selected.atEntryNote}
-            </p>
-            {selected.firmwareNote && <p className="text-amber">{selected.firmwareNote}</p>}
-            {selected.gattUuidNote && (
-              <p>
-                <b>BLE 透传 UUID</b>　{selected.gattUuidNote}
+          <div className="row">
+            <select
+              aria-label="选择蓝牙或无线模块"
+              value={moduleId}
+              onChange={(e) => {
+                if (e.target.value === 'all') globalSearch();
+                else chooseModule(e.target.value);
+              }}
+            >
+              <option value="all">跨模块全局搜索</option>
+              {modules.map((mod) => (
+                <option key={mod.id} value={mod.id}>
+                  {mod.name}
+                </option>
+              ))}
+            </select>
+            {query && (selected || family !== 'all') && (
+              <button className="accent" onClick={globalSearch}>
+                全局搜索全部 {bluetoothAtLibrary.length} 款模块
+              </button>
+            )}
+          </div>
+          {selected && (
+            <section className="at-sheet">
+              <div className="row flex-wrap justify-between">
+                <span>
+                  <strong>{selected.chip}</strong>
+                  <span className="text-muted"> · {selected.vendor}</span>
+                </span>
+                <span className="row">
+                  <b className="font-mono">{selected.defaultBaud} 8N1</b>
+                  <EolBadge none={selected.defaultEol === 'NONE'} />
+                </span>
+              </div>
+              <p className="at-note" title={selected.atEntryNote}>
+                <b>AT条件:</b> {selected.atEntryNote}
+                {selected.gattUuidNote ? ' ｜ ' + selected.gattUuidNote : ''}
               </p>
-            )}
-            <div className="row flex-wrap">
-              <button className="accent" onClick={() => apply(selected)}>
-                应用推荐串口与行尾
-              </button>
-              <button
-                onClick={() =>
-                  setNotice(
-                    save(
-                      selected,
-                      selected.commands.filter((cmd) => cmd.common),
-                    ),
-                  )
-                }
-              >
-                导入本模块常用指令到快捷栏
-              </button>
-            </div>
-          </section>
-        )}
-        <FilterButtons label="指令分类" labels={categoryLabels} value={category} onChange={setCategory} />
-      </div>
-      {!results.length && <p className="p-3 text-muted">没有匹配的指令，请更换关键词或分类。</p>}
-      {results.map(({ module, command: cmd }, i) => {
-        const eol = cmd.eol ?? module.defaultEol;
-        return (
-          <article key={cmd.id} className="at-command">
-            {!selected && results[i - 1]?.module !== module && (
-              <button className="at-group" onClick={() => chooseModule(module.id)}>
-                {module.name} · {module.defaultBaud} · {module.defaultEol}
-              </button>
-            )}
-            <div className="row flex-wrap">
-              <strong>{cmd.title}</strong>
-              <span className="spacer" />
-              <div className="at-actions">
-                <button aria-label={'填入 ' + cmd.title} onClick={() => fill(module, cmd)}>
-                  填入
+              {selected.firmwareNote && <p className="text-amber at-note">{selected.firmwareNote}</p>}
+              <div className="row">
+                <button className="accent" onClick={() => apply(selected)}>
+                  应用推荐串口与行尾
                 </button>
                 <button
-                  className="accent"
-                  aria-label={'发送指令 ' + cmd.command}
-                  disabled={!canSend}
-                  onMouseEnter={() => select({ quick: 'ASCII', text: cmd.command, eol })}
-                  onClick={() => dispatch({ quick: 'ASCII', text: cmd.command, eol })}
+                  onClick={() =>
+                    setNotice(
+                      save(
+                        selected,
+                        selected.commands.filter((cmd) => cmd.common),
+                      ),
+                    )
+                  }
                 >
-                  发送
-                </button>
-                <button aria-label={'收藏 ' + cmd.title} onClick={() => setNotice(save(module, [cmd]))}>
-                  + 快捷
+                  导入本模块常用指令到快捷栏
                 </button>
               </div>
-            </div>
-            <div className="row flex-wrap">
-              <code>{cmd.command}</code>
-              {eol === 'NONE' && <EolBadge none />}
-            </div>
-            <p>
-              {cmd.description} {cmd.editableHint}
-            </p>
-            {cmd.response && (
-              <p className="text-muted">
-                响应示例　<span className="font-mono">{cmd.response}</span>
+            </section>
+          )}
+          <FilterButtons label="指令分类" labels={categoryLabels} value={category} onChange={setCategory} />
+        </div>
+      </div>
+      <div ref={listRef} className="at-list">
+        {!results.length && <p className="p-3 text-muted">没有匹配的指令，请更换关键词或分类。</p>}
+        {results.map(({ module, command: cmd }, i) => {
+          const eol = cmd.eol ?? module.defaultEol;
+          return (
+            <article key={cmd.id} className="at-command">
+              {!selected && results[i - 1]?.module !== module && (
+                <button className="at-group" onClick={() => chooseModule(module.id)}>
+                  {module.name} · {module.defaultBaud} · {module.defaultEol}
+                </button>
+              )}
+              <div className="row">
+                <code>{cmd.command}</code>
+                <strong>{cmd.title}</strong>
+                {eol === 'NONE' && <EolBadge none />}
+                <span className="spacer" />
+                <div className="at-actions">
+                  <button aria-label={'填入 ' + cmd.title} onClick={() => fill(module, cmd)}>
+                    填入
+                  </button>
+                  <button
+                    className="accent"
+                    aria-label={'发送指令 ' + cmd.command}
+                    disabled={!canSend}
+                    onMouseEnter={() => select({ quick: 'ASCII', text: cmd.command, eol })}
+                    onClick={() => dispatch({ quick: 'ASCII', text: cmd.command, eol })}
+                  >
+                    发送
+                  </button>
+                  <button aria-label={'收藏 ' + cmd.title} onClick={() => setNotice(save(module, [cmd]))}>
+                    + 快捷
+                  </button>
+                </div>
+              </div>
+              <p className="at-desc">
+                {cmd.description}
+                {cmd.editableHint ? ' (' + cmd.editableHint + ')' : ''}
+                {cmd.response && (
+                  <span className="text-muted">
+                    {' '}
+                    · 应答 <span className="font-mono">{cmd.response}</span>
+                  </span>
+                )}
               </p>
-            )}
-          </article>
-        );
-      })}
+            </article>
+          );
+        })}
+      </div>
     </aside>
   );
 });

@@ -32,23 +32,21 @@ export function PollControls() {
         />
         自动轮询
       </label>
-      <label className="row justify-between">
-        轮询间隔 (ms)
-        <input
-          type="number"
-          className="short"
-          min={250}
-          max={10000}
-          step={250}
-          value={interval || ''}
-          onChange={(e) => setIntervalMs(+e.target.value)}
-          onBlur={() => {
-            const ms = Math.min(10000, Math.max(250, interval));
-            setIntervalMs(ms);
-            autoPoll(ms, runtime.polling);
-          }}
-        />
-      </label>
+      <input
+        aria-label="轮询间隔 (ms)"
+        type="number"
+        min={250}
+        max={10000}
+        step={250}
+        value={interval || ''}
+        onChange={(e) => setIntervalMs(+e.target.value)}
+        onBlur={() => {
+          const ms = Math.min(10000, Math.max(250, interval));
+          setIntervalMs(ms);
+          autoPoll(ms, runtime.polling);
+        }}
+      />
+      <span className="text-muted poll-unit">间隔 ms</span>
     </>
   );
 }
@@ -65,10 +63,9 @@ export function ProtocolOptions() {
   return (
     <section className="rail-block">
       <h3>协议与解码</h3>
-      <label className="row justify-between">
-        文本编码
+      <label className="rail-field">
+        <span>文本编码</span>
         <select
-          className="w-auto"
           value={profile.encoding}
           disabled={runtime.recorder.active}
           onChange={(e) => configure({ profile: { ...profile, encoding: e.target.value as Encoding } })}
@@ -80,8 +77,8 @@ export function ProtocolOptions() {
           ))}
         </select>
       </label>
-      <label>
-        数据格式
+      <label className="rail-field">
+        <span>数据格式</span>
         <select
           disabled={(!idle && source !== 'simulator') || runtime.recorder.active}
           value={mode}
@@ -104,8 +101,8 @@ export function ProtocolOptions() {
         </label>
       )}
       {mode === 'justfloat' && <small className="text-amber">二进制接收模式 · 已禁用发送</small>}
-      <div className="row">
-        <label className="file-control">
+      <div className="rail-actions-3">
+        <label className="file-control" title={!idle ? '断开连接后可导入配置' : '导入 JSON 配置'}>
           <FolderOpen />
           导入配置
           <input
@@ -124,7 +121,6 @@ export function ProtocolOptions() {
           />
         </label>
         <button
-          className="grow"
           onClick={() =>
             run(async () => download('profile.json', JSON.stringify(cleanProfile(profile), null, 2)))
           }
@@ -132,19 +128,19 @@ export function ProtocolOptions() {
           <FileDown />
           导出配置
         </button>
+        <button
+          title="复制压缩配置分享链接"
+          onClick={() =>
+            run(async () => {
+              const url = location.href.split('#')[0] + (await encodeProfileHash(profile));
+              setLink(url);
+              await navigator.clipboard?.writeText(url);
+            })
+          }
+        >
+          复制配置链接
+        </button>
       </div>
-      {!idle && <small className="text-muted">断开连接后可导入配置</small>}
-      <button
-        onClick={() =>
-          run(async () => {
-            const url = location.href.split('#')[0] + (await encodeProfileHash(profile));
-            setLink(url);
-            await navigator.clipboard?.writeText(url);
-          })
-        }
-      >
-        复制配置链接
-      </button>
       {link && <input aria-label="配置链接" readOnly value={link} onFocus={(e) => e.target.select()} />}
     </section>
   );
@@ -166,25 +162,34 @@ export function RecordControls() {
       <h3>
         <Circle className={recorder.active ? 'text-vermilion' : ''} />
         会话录制
+        <span className="spacer" />
+        {remaining != null && (
+          <small className={(remaining < 32 * 1024 ** 2 ? 'text-amber' : 'text-muted') + ' font-normal'}>
+            {(remaining / 1024 ** 2).toFixed(0)} MiB
+            {speed > 0 && ' · ' + Math.floor(remaining / speed / 60) + 'm'}
+          </small>
+        )}
       </h3>
       {source !== 'replay' && (
-        <>
-          <label className="row">
-            <input
-              type="checkbox"
-              disabled={recorder.active}
-              checked={raw}
-              onChange={(e) =>
-                setRaw(
-                  e.target.checked && window.confirm('原始录制可能包含密码等敏感数据。确认保留原始字节？'),
-                )
-              }
-            />
-            原始字节（含敏感数据）
-          </label>
+        <label className="row">
+          <input
+            type="checkbox"
+            disabled={recorder.active}
+            checked={raw}
+            onChange={(e) =>
+              setRaw(
+                e.target.checked && window.confirm('原始录制可能包含密码等敏感数据。确认保留原始字节？'),
+              )
+            }
+          />
+          原始字节（含敏感数据）
+        </label>
+      )}
+      <div className="row rail-tight-row">
+        {source !== 'replay' && (
           <button
             disabled={checking || (!recorder.active && (recorder.busy || runtime.state !== 'connected'))}
-            className={recorder.active ? 'unplug' : ''}
+            className={(recorder.active ? 'unplug' : '') + ' grow'}
             onClick={() =>
               run(async () => {
                 if (recorder.active) recorder.stop();
@@ -210,14 +215,15 @@ export function RecordControls() {
           >
             {recorder.active ? '停止录制' : raw ? '开始原始录制' : '开始脱敏录制'}
           </button>
-        </>
-      )}
-      {remaining != null && (
-        <small className={remaining < 32 * 1024 ** 2 ? 'text-amber' : 'text-muted'}>
-          磁盘余量 {(remaining / 1024 ** 2).toFixed(1)} MiB{' '}
-          {speed > 0 && ' · 约 ' + Math.floor(remaining / speed / 60) + ' 分钟'}
-        </small>
-      )}
+        )}
+        <button
+          className={source === 'replay' ? 'grow' : ''}
+          disabled={!runtime.ring.length}
+          onClick={() => download('telemetry.csv', telemetryCsv(runtime.ring))}
+        >
+          导出波形 CSV
+        </button>
+      </div>
       {recorder.warning && (
         <small role="alert" className="text-amber">
           {recorder.warning}
@@ -235,7 +241,7 @@ export function RecordControls() {
             {capture.mode === 'raw' ? '原始' : '脱敏'} · {capture.packets.length} 包{' '}
             {recorder.full ? ' · 内存导出已达上限' : ''}
           </small>
-          <div className="row flex-wrap">
+          <div className="row rail-tight-row flex-wrap">
             {(['sforge.json', 'jsonl', 'csv'] as const).map((f) => (
               <button
                 className="grow"
@@ -248,12 +254,6 @@ export function RecordControls() {
           </div>
         </>
       )}
-      <button
-        disabled={!runtime.ring.length}
-        onClick={() => download('telemetry.csv', telemetryCsv(runtime.ring))}
-      >
-        导出波形 CSV
-      </button>
     </section>
   );
 }

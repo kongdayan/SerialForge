@@ -108,9 +108,9 @@ export function TransportOptions() {
   }
   if (source === 'usb')
     return (
-      <fieldset disabled={!idle} className="grid gap-2">
-        <label>
-          USB 驱动
+      <fieldset disabled={!idle} className="rail-form">
+        <label className="rail-field">
+          <span>USB 驱动</span>
           <select
             value={usb.filter}
             onChange={(e) => patch(usb, { filter: e.target.value as typeof usb.filter })}
@@ -124,22 +124,17 @@ export function TransportOptions() {
           </select>
         </label>
         {driver && (
-          <span className={driver.tier === 'experimental' ? 'text-amber' : 'text-muted'}>
+          <small className={driver.tier === 'experimental' ? 'text-amber' : 'text-muted'}>
             {driver.label} · {driver.tier === 'experimental' ? '实验性 (experimental)' : driver.tier}
-          </span>
+          </small>
         )}
-        <small className="text-muted">
-          {navigator.serial && !/Android/i.test(navigator.userAgent)
-            ? '桌面优先使用 Web Serial，系统驱动可能占用 USB 接口。'
-            : 'Android OTG 请使用支持数据传输的线缆。'}
-        </small>
       </fieldset>
     );
   if (source === 'ble')
     return (
-      <fieldset disabled={!idle} className="grid gap-2">
-        <label>
-          BLE 配置
+      <fieldset disabled={!idle} className="rail-form">
+        <label className="rail-field">
+          <span>BLE 配置</span>
           <select
             value={b.profile}
             onChange={(e) => patch(b, { profile: e.target.value as BleOptions['profile'] })}
@@ -152,8 +147,8 @@ export function TransportOptions() {
         </label>
         {b.profile === 'custom' &&
           (['service', 'tx', 'rx'] as const).map((key) => (
-            <label key={key}>
-              {key.toUpperCase()} UUID
+            <label key={key} className="rail-field">
+              <span>{key.toUpperCase()} UUID</span>
               <input
                 placeholder="16 / 128 bit"
                 value={b[key]}
@@ -161,8 +156,8 @@ export function TransportOptions() {
               />
             </label>
           ))}
-        <label>
-          写入分片
+        <label className="rail-field">
+          <span>写入分片</span>
           <select
             value={b.configuredChunkBytes}
             onChange={(e) =>
@@ -176,18 +171,17 @@ export function TransportOptions() {
             ))}
           </select>
         </label>
-        <small className="text-muted">MTU 未知 · 大分片失败后回退至 20 B，不重发。</small>
       </fieldset>
     );
   if (source === 'websocket')
     return (
-      <fieldset disabled={!idle} className="grid gap-2">
-        <label>
-          桥接地址
+      <fieldset disabled={!idle} className="rail-form">
+        <label className="rail-field">
+          <span>桥接地址</span>
           <input type="url" value={w.url} onChange={(e) => patch(w, { url: e.target.value })} />
         </label>
-        <label>
-          桥接协议
+        <label className="rail-field">
+          <span>桥接协议</span>
           <select
             value={w.protocol}
             onChange={(e) => patch(w, { protocol: e.target.value as typeof w.protocol })}
@@ -197,8 +191,8 @@ export function TransportOptions() {
           </select>
         </label>
         {w.protocol === 'sforge-v1' && (
-          <label>
-            配对 Token
+          <label className="rail-field">
+            <span>配对 Token</span>
             <input
               autoComplete="off"
               type="password"
@@ -215,7 +209,6 @@ export function TransportOptions() {
           />
           只读旁听
         </label>
-        <small className="text-muted">本机使用 ws://127.0.0.1，远程请使用 wss:// 并允许本地网络访问。</small>
       </fieldset>
     );
   return null;
