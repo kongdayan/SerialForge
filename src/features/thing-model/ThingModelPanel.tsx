@@ -3,7 +3,16 @@ import { useState } from 'react';
 import { Boxes, Code2, Eye, EyeOff, Play, RotateCcw, Braces } from 'lucide-react';
 
 import type { Attribute, Dialect, Operation, Value } from '../../profiles/schema/openThingSchema';
-import { configure, dispatch, draft, select, update, useBench, useRefresh } from '../../stores/workbench';
+import {
+  configure,
+  dispatch,
+  draft,
+  quickEol,
+  select,
+  update,
+  useBench,
+  useRefresh,
+} from '../../stores/workbench';
 import { defaults } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { Priority } from '../../core/transaction/TxScheduler';
 
@@ -306,7 +315,7 @@ export function PreviewBar() {
         <span className="text-amber grow">{invalid}</span>
       )}
       <span className="font-mono text-muted">
-        {preview?.dialect === 'hex' || ('quick' in selection && selection.quick === 'HEX') ? 'NONE' : eol}
+        {'quick' in selection ? quickEol(selection, eol) : preview?.dialect === 'hex' ? 'NONE' : eol}
       </span>
     </footer>
   );

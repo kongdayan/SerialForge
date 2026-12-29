@@ -948,7 +948,7 @@
 .console {
   overflow: auto;
 }
-.console > .grow {
+.terminal-stack > .grow {
   min-height: 72px;
 }
 .console-filter {
@@ -1282,4 +1282,167 @@
   .preview code {
     min-width: 60px;
   }
+}
+
+/* Keep terminal history, quick commands and manual TX in the same column. */
+.console-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 186px;
+}
+.console-body.with-library {
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 44%);
+}
+.terminal-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+.terminal-stack .quick-list input.font-mono {
+  flex: 1;
+}
+@container (max-width: 530px) {
+  .terminal-stack .tx-options {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .terminal-stack .quick-list .row {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .terminal-stack .quick-list input:first-child {
+    flex: 1;
+    max-width: none;
+  }
+  .terminal-stack .quick-list input.font-mono {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .terminal-stack .quick-list select {
+    width: 65px;
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 959px) {
+  .console-body.with-library {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 42%) minmax(300px, 1fr);
+    min-height: 520px;
+  }
+  .console-body .at-dock {
+    border-left: 0;
+    border-top: 2px solid rgb(var(--sf-bezel));
+  }
+}
+
+.at-toggle {
+  @apply text-cyan font-semibold border-cyan/50;
+}
+.at-toggle[aria-pressed='true'] {
+  @apply bg-cyan text-white;
+}
+.at-dock {
+  @apply bg-well border-l border-bezel;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  scroll-padding-top: 100px;
+}
+.at-dock header {
+  @apply bg-panel border-b border-bezel;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.at-dock h3 svg {
+  color: rgb(var(--sf-cyan));
+}
+.at-search {
+  position: relative;
+}
+.at-search svg {
+  @apply text-muted;
+  position: absolute;
+  top: 7px;
+  left: 8px;
+}
+.at-search input[type='search'] {
+  padding-left: 29px;
+  font-family: inherit;
+}
+.at-controls,
+.at-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 9px 10px;
+}
+.at-controls {
+  @apply bg-panel border-b border-bezel;
+}
+.at-sheet {
+  @apply bg-well border border-bezel;
+  gap: 4px;
+}
+.at-sheet b {
+  @apply text-muted font-medium;
+}
+.at-sheet b.font-mono {
+  @apply text-ink font-semibold;
+}
+.at-sheet .row {
+  gap: 6px;
+}
+.at-sheet .row:last-child {
+  margin-top: 3px;
+}
+.at-sheet button {
+  flex: 1;
+}
+.at-filters,
+.at-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.at-dock button {
+  padding: 0 6px;
+  height: 25px;
+}
+.at-filters button {
+  font-size: 11px;
+}
+.at-filters button[aria-pressed='false'] {
+  @apply text-muted;
+}
+.at-command {
+  @apply border-b border-bezel;
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+}
+.at-command:hover,
+.at-command:focus-within {
+  @apply bg-cyan/5;
+}
+.at-command code {
+  @apply bg-panel text-cyan font-mono font-semibold;
+  padding: 1px 5px;
+  font-size: 13px;
+}
+.at-command .at-group {
+  @apply bg-chassis;
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  height: auto;
+  padding-block: 4px;
+  margin-bottom: 4px;
 }

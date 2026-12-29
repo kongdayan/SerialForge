@@ -7,6 +7,42 @@ import { TransportBase, type ITransportAdapter, type TransportConnectOptions } f
 
 const mac = 'A0:B7:65:FE:12:04',
   ip = '192.168.31.104';
+// Match complete probes only. Unrecognized AT lines still go through scale validation.
+const bleAddress = '24:0A:C4:88:10:01';
+const bleVersion = '+VERSION:SerialForge-Sim-BLE-v2.2';
+const bleReplies = new Map<string, string>([
+  ['AT', ''],
+  ['+++', ''],
+  ['AT...', ''],
+  ['AT+VER', bleVersion],
+  ['AT+VER?', bleVersion],
+  ['AT+VERSION', bleVersion],
+  ['AT+VERSION?', bleVersion],
+  ['AT+VERS?', bleVersion],
+  ['AT+GMR', 'AT version:2.2.0.0\r\nSDK version:SerialForge-Sim'],
+  ['AT+ADDR?', '+ADDR:' + bleAddress],
+  ['AT+ADDR', '+ADDR:' + bleAddress],
+  ['AT+LADDR', '+LADDR:' + bleAddress],
+  ['AT+MAC?', '+MAC:' + bleAddress],
+  ['AT+MAC', '+MAC:' + bleAddress],
+  ['AT+BLEADDR?', '+BLEADDR:"' + bleAddress.toLowerCase() + '"'],
+  ['AT+NAME?', '+NAME:SerialForge-Sim'],
+  ['AT+NAME', '+NAME:SerialForge-Sim'],
+  ['AT+BLENAME?', '+BLENAME:"SerialForge-Sim"'],
+  ['AT+ROLE?', '+ROLE:0'],
+  ['AT+BAUD?', '+BAUD:0'],
+  ['AT+UART_CUR?', '+UART_CUR:115200,8,1,0,0'],
+  ['AT+UUID?', '+UUID:0xFFE0'],
+  ['AT+CHAR?', '+CHAR:0xFFE1'],
+  ['AT+STAT', '+STAT:0'],
+  ['AT+BLESTA?', '+BLESTA:0'],
+  ['AT+BLEADVSTART', ''],
+  ['AT+BLEADVSTOP', ''],
+  ['AT+BLESCAN=1,5', '+BLESCAN:"24:0a:c4:03:f4:d6",-58,"0201060709484D536F6674",""'],
+  ['AT+BLESCAN=0', ''],
+  ['AT+CWMODE?', '+CWMODE:1'],
+  ['AT+CWLAP', '+CWLAP:(3,"Lab-IoT",-38,"24:0a:c4:88:10:02",6)'],
+]);
 const items: (Attribute | Action)[] = [...profile.attributes, ...profile.actions];
 const round = (n: number) => Math.round(n * 100) / 100;
 interface Command {
@@ -67,6 +103,7 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     negotiatedMtu: null,
   } as const;
   private timer?: ReturnType<typeof setInterval>;
+  private bleRole = 0;
   private seq = 0;
   private lastBurst = 0;
   private mass = 0;
@@ -99,6 +136,7 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     if (this.state !== 'disconnected') throw Error('仿真器已连接');
     this.transition('connecting');
     this.epoch = sessionEpoch;
+    this.bleRole = 0;
     this.seq = 0;
     this.transition('connected');
     if (this.highSpeed) {
@@ -198,9 +236,15 @@ export class SmartScaleSimulatorTransport extends TransportBase implements ITran
     }
   }
   private handle(line: string, binary?: Command) {
-    if (line === 'AT') {
-      this.send('OK');
-      return;
+    const init = /^AT\+BLEINIT=([012])$/.exec(line);
+    if (init) {
+      this.bleRole = Number(init[1]);
+      return this.send('OK');
+    }
+    const reply = line === 'AT+BLEINIT?' ? '+BLEINIT:' + this.bleRole : bleReplies.get(line);
+    if (reply !== undefined) {
+      if (reply) this.send(reply);
+      return this.send('OK');
     }
     let command: Command | undefined;
     try {

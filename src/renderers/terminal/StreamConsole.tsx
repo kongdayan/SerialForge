@@ -1,10 +1,11 @@
+import { AtCommandLibraryPanel } from '../../features/at-library/AtCommandLibraryPanel';
 import { QuickCommands } from './QuickCommands';
 import { download } from '../../features/files';
 import type { ManualChecksum } from '../../core/protocol/template/ProtocolTemplateEngine';
 import { parseAnsi } from './ansi';
 import { synthesizeRxTemplate } from '../../core/protocol/matcher/TypedRxMatcher';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Terminal, Download, SendHorizontal, Trash2 } from 'lucide-react';
+import { BookOpen, Terminal, Download, SendHorizontal, Trash2 } from 'lucide-react';
 import {
   cycleManual,
   update,
@@ -257,6 +258,7 @@ function ManualTx() {
   );
 }
 export function StreamConsole({ active = true }: { active?: boolean }) {
+  const [atLibraryOpen, setAtLibraryOpen] = useState(false);
   const [timestamp, setTimestamp] = useState(true);
   const lastTextTab = useRef<Exclude<keyof typeof tabs, 'hex'>>('log');
   const runtime = useBench((s) => s.runtime);
@@ -316,7 +318,7 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
     const el = viewport.current!;
     if (follow) el.scrollTop = el.scrollHeight;
     else el.scrollTop = Math.max(0, anchor - baseHead) * height;
-  }, [active, follow, view, baseHead, totalCount, anchor]);
+  }, [active, follow, view, baseHead, totalCount, anchor, atLibraryOpen]);
   return (
     <section hidden={!active} className="console pane">
       <h2>
@@ -353,6 +355,13 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
         </div>
       </h2>
       <div className="row console-options">
+        <button
+          className="at-toggle"
+          aria-pressed={atLibraryOpen}
+          onClick={() => setAtLibraryOpen(!atLibraryOpen)}
+        >
+          <BookOpen /> AT 指令库
+        </button>
         <label className="row">
           <input
             type="checkbox"
@@ -416,27 +425,37 @@ export function StreamConsole({ active = true }: { active?: boolean }) {
           清空终端
         </button>
       </div>
-      <div
-        className="grow min-h-0 overflow-auto"
-        ref={viewport}
-        tabIndex={-1}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-          if (!atEnd || !follow) {
-            setFollow(atEnd);
-            setAnchor(baseHead + Math.floor(el.scrollTop / height));
-          }
-        }}
-      >
-        <div className="relative font-mono sf-num" style={{ height: totalCount * height }}>
-          <div className="absolute min-w-full w-max" style={{ top: start * height }}>
-            {rows}
+      <div className={atLibraryOpen ? 'console-body with-library' : 'console-body'}>
+        <div className="terminal-stack">
+          <div
+            className="grow min-h-0 overflow-auto"
+            ref={viewport}
+            tabIndex={-1}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+              if (!atEnd || !follow) {
+                setFollow(atEnd);
+                setAnchor(baseHead + Math.floor(el.scrollTop / height));
+              }
+            }}
+          >
+            <div className="relative font-mono sf-num" style={{ height: totalCount * height }}>
+              <div className="absolute min-w-full w-max" style={{ top: start * height }}>
+                {rows}
+              </div>
+            </div>
           </div>
+          <QuickCommands onOpenLibrary={() => setAtLibraryOpen(true)} />
+          <ManualTx />
         </div>
+        {atLibraryOpen && (
+          <AtCommandLibraryPanel
+            canSend={runtime.state === 'connected' && !runtime.readOnly}
+            onClose={() => setAtLibraryOpen(false)}
+          />
+        )}
       </div>
-      <QuickCommands />
-      <ManualTx />
     </section>
   );
 }

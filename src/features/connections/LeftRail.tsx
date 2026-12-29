@@ -13,7 +13,7 @@ import {
   Minus,
   Plus,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   changeSource,
   dispatch,
@@ -215,6 +215,7 @@ export function LeftRail() {
     source,
     runtime,
     settings,
+    pendingBaudRate,
     slot: {
       transports: { websocket },
     },
@@ -225,6 +226,11 @@ export function LeftRail() {
   const connected = runtime.state === 'connected';
   const busy = runtime.state === 'connecting' || runtime.state === 'closing';
   const idle = runtime.state === 'disconnected';
+  useEffect(() => {
+    if (idle && pendingBaudRate && useBench.getState().runtime === runtime) {
+      update({ settings: { ...settings, baudRate: pendingBaudRate }, pendingBaudRate: undefined });
+    }
+  }, [idle, pendingBaudRate, runtime, settings]);
   const { parseErrors, droppedSamples, memoryBudgetUsedBytes, memoryBudgetLimitBytes } = runtime.metrics;
   return (
     <aside className="rail pane">

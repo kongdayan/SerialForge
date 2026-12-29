@@ -51,7 +51,14 @@ export const { simulator, serial, replay } = firstSlot.transports;
 const engine = new ProtocolTemplateEngine();
 export type Source = keyof typeof sessions;
 export type Selection =
-  { id: string; operation: Operation } | { manual: true } | { quick: 'ASCII' | 'HEX'; text: string };
+  | { id: string; operation: Operation }
+  | { manual: true }
+  | { quick: 'ASCII' | 'HEX'; text: string; eol?: Eol };
+
+export function quickEol(selection: Extract<Selection, { quick: string }>, fallback: Eol) {
+  return selection.quick === 'HEX' ? 'NONE' : (selection.eol ?? fallback);
+}
+
 interface Workbench {
   jump?: { from: 'scope' | 'console'; frameId: number; time: number };
   index: number;
@@ -66,6 +73,7 @@ interface Workbench {
   capture?: Capture;
   runtime: SessionRuntime;
   settings: SerialOpenOptions;
+  pendingBaudRate?: number;
   dialect: Dialect;
   templates: typeof defaults;
   eol: Eol;
@@ -151,12 +159,7 @@ export function useRefresh(ms = 100) {
 function compile(selection: Selection, bench = read()) {
   const { mode, eol, manual, runtime, dialect, templates, profile, slot } = bench;
   if ('quick' in selection)
-    return compileManual(
-      selection.text,
-      selection.quick,
-      selection.quick === 'HEX' ? 'NONE' : eol,
-      profile.encoding,
-    );
+    return compileManual(selection.text, selection.quick, quickEol(selection, eol), profile.encoding);
   if ('manual' in selection) return compileManual(manual, mode, eol, profile.encoding, bench.checksum);
   const { id, operation } = selection;
   const item = profile.attributes.find((a) => a.id === id) ?? profile.actions.find((a) => a.id === id);
@@ -181,7 +184,7 @@ export function cycleManual(ms: number) {
   }
 }
 function sameSelection(a: Selection, b: Selection) {
-  if ('quick' in a) return 'quick' in b && a.quick === b.quick && a.text === b.text;
+  if ('quick' in a) return 'quick' in b && a.quick === b.quick && a.text === b.text && a.eol === b.eol;
   return 'manual' in a ? 'manual' in b : 'id' in b && a.id === b.id && a.operation === b.operation;
 }
 export function select(selection: Selection = read().selection) {
