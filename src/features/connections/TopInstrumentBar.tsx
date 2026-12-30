@@ -3,7 +3,7 @@ import { activeShare } from '../../core/tailcat/TailcatShareHost';
 import { FactoryQcModal } from '../automation/FactoryQcModal';
 import { CapabilityDiagnosticsModal } from './CapabilityDiagnosticsModal';
 import { useState } from 'react';
-import { ClipboardCheck, ScanLine, Code, Download, MessageSquareText, Share2 } from 'lucide-react';
+import { ClipboardCheck, ScanLine, Code, Download, Home, MessageSquareText, Share2 } from 'lucide-react';
 import { bridge, sessionAt, switchSession, useBench, useRefresh, update } from '../../stores/workbench';
 import { ConnectionStatus, InstrumentBar, ProductBrand } from '../../components/layout/instrument-bar';
 import { AppearanceSwitcher } from '../../components/layout/appearance-switcher';
@@ -25,7 +25,7 @@ function rate(value: number) {
   return value >= 1024 ? (value / 1024).toFixed(1) + ' KB/s' : value + ' B/s';
 }
 
-export function TopInstrumentBar() {
+export function TopInstrumentBar({ onOpenLanding }: { onOpenLanding?: () => void } = {}) {
   const [tool, setTool] = useState<'script' | 'diagnostics' | 'share'>();
   const close = () => setTool(undefined);
 
@@ -161,6 +161,18 @@ export function TopInstrumentBar() {
             <span>离线版</span>
           </a>
         </Button>
+        {onOpenLanding && (
+          <Button
+            variant="toolbar"
+            size="xs"
+            aria-label="返回产品首页"
+            title="打开 SerialForge 产品介绍、路线图与社区首页"
+            onClick={onOpenLanding}
+          >
+            <Home aria-hidden="true" />
+            <span>首页</span>
+          </Button>
+        )}
         <Button
           variant="toolbar"
           size="xs"

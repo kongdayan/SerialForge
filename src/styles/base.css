@@ -12,6 +12,19 @@ body,
   line-height: var(--sf-leading-normal);
 }
 
+html[data-surface='landing'] {
+  scroll-behavior: smooth;
+}
+
+html[data-surface='landing'],
+html[data-surface='landing'] body,
+html[data-surface='landing'] #root {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 * {
   box-sizing: border-box;
   border-color: rgb(var(--border));

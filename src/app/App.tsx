@@ -5,6 +5,7 @@ import {
   BindAttributeModal,
 } from '../features/protocol-playground/ProtocolPlaygroundModal';
 import { FeedbackModal } from '../features/feedback/FeedbackModal';
+import { ProductLandingPage } from '../features/landing/ProductLandingPage';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import { TopInstrumentBar } from '../features/connections/TopInstrumentBar';
@@ -19,8 +20,10 @@ import {
   useBench,
   resumeLocalWorkbench,
   setUiAppearance,
+  setUiTheme,
   syncSystemAppearance,
 } from '../stores/workbench';
+import type { UiThemeId } from '../themes/types';
 import { subscribeSystemAppearance, syncRootThemeAttributes } from '../themes/appearance';
 import { ModuleNavigation, WorkbenchShell } from '../components/layout/workbench-shell';
 import { ResizeHandle } from '../components/layout/resize-handle';
@@ -36,21 +39,95 @@ const moduleTabs = [
 
 type ModuleKey = (typeof moduleTabs)[number]['key'];
 
-export function App({ viewer }: { viewer?: RemoteViewerSession } = {}) {
+export type AppSurface = 'workbench' | 'landing';
+
+export function resolveInitialSurface(loc: Pick<Location, 'hash' | 'search'> = location): AppSurface {
+  if (__SERIALFORGE_SINGLEFILE__) return 'workbench';
+  const hash = loc.hash || '';
+  if (
+    hash === '#app' ||
+    hash === '#workbench' ||
+    hash.startsWith('#tc=') ||
+    hash.startsWith('#profile=')
+  ) {
+    return 'workbench';
+  }
+  if (loc.search) {
+    const params = new URLSearchParams(loc.search);
+    if (params.get('app') === '1' || params.has('uiTheme') || params.get('feedback') === '1') {
+      return 'workbench';
+    }
+  }
+  return 'landing';
+}
+
+export function App({
+  viewer,
+  initialSurface = 'workbench',
+}: {
+  viewer?: RemoteViewerSession;
+  initialSurface?: AppSurface;
+} = {}) {
   const [remote, setRemote] = useState(viewer);
+  const [surface, setSurface] = useState<AppSurface>(viewer ? 'workbench' : initialSurface);
   const theme = useBench((s) => s.theme);
   const themeMode = useBench((s) => s.themeMode);
   const uiTheme = useBench((s) => s.uiTheme);
 
   useLayoutEffect(() => {
     syncRootThemeAttributes(uiTheme, theme, themeMode);
-  }, [uiTheme, theme, themeMode]);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.surface = remote ? 'workbench' : surface;
+    }
+  }, [uiTheme, theme, themeMode, surface, remote]);
 
   useEffect(() => {
     return subscribeSystemAppearance(() => {
       syncSystemAppearance();
     });
   }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (location.hash === '#app' || location.hash === '#workbench') {
+        resumeLocalWorkbench();
+        setSurface('workbench');
+      } else if (location.hash === '#home') {
+        setSurface('landing');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  function openWorkbench(preferredTheme?: UiThemeId) {
+    if (preferredTheme) setUiTheme(preferredTheme);
+    setSurface('workbench');
+    resumeLocalWorkbench();
+    try {
+      if (location.hash !== '#app') history.pushState(null, '', '#app');
+    } catch {
+      /* Ignore opaque origin history restrictions */
+    }
+  }
+
+  function openLanding() {
+    setSurface('landing');
+    try {
+      if (location.hash === '#app' || location.hash === '#workbench') {
+        history.pushState(null, '', location.pathname + location.search);
+      }
+    } catch {
+      /* Ignore opaque origin history restrictions */
+    }
+    try {
+      if (!/jsdom/i.test(globalThis.navigator?.userAgent ?? '')) {
+        window.scrollTo?.({ top: 0 });
+      }
+    } catch {
+      /* Ignore scroll restrictions */
+    }
+  }
 
   if (remote) {
     return (
@@ -64,7 +141,10 @@ export function App({ viewer }: { viewer?: RemoteViewerSession } = {}) {
       />
     );
   }
-  return <LocalWorkbench />;
+  if (surface === 'landing') {
+    return <ProductLandingPage onOpenWorkbench={openWorkbench} />;
+  }
+  return <LocalWorkbench onOpenLanding={openLanding} />;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -73,7 +153,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
-function LocalWorkbench() {
+function LocalWorkbench({ onOpenLanding }: { onOpenLanding?: () => void }) {
   const lab = useBench((s) => s.playground);
   const feedbackOpen = useBench((s) => s.feedbackOpen);
   const binding = useBench((s) => s.binding);
@@ -131,7 +211,7 @@ function LocalWorkbench() {
       data-view={view}
       data-rail={rail}
       data-hide-rail={hideRail}
-      topBar={<TopInstrumentBar />}
+      topBar={<TopInstrumentBar onOpenLanding={onOpenLanding} />}
       footer={<PreviewBar />}
       overlays={
         <>
