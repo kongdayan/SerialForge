@@ -25,6 +25,7 @@ import {
 } from '../stores/workbench';
 import type { UiThemeId } from '../themes/types';
 import { subscribeSystemAppearance, syncRootThemeAttributes } from '../themes/appearance';
+import { getLandingPath, getWorkbenchPath, isWorkbenchPath } from '../lib/routes';
 import { ModuleNavigation, WorkbenchShell } from '../components/layout/workbench-shell';
 import { ResizeHandle } from '../components/layout/resize-handle';
 import { Alert } from '../components/ui/alert';
@@ -41,8 +42,11 @@ type ModuleKey = (typeof moduleTabs)[number]['key'];
 
 export type AppSurface = 'workbench' | 'landing';
 
-export function resolveInitialSurface(loc: Pick<Location, 'hash' | 'search'> = location): AppSurface {
+export function resolveInitialSurface(
+  loc: Pick<Location, 'pathname' | 'hash' | 'search'> = location,
+): AppSurface {
   if (__SERIALFORGE_SINGLEFILE__) return 'workbench';
+  if (isWorkbenchPath(loc.pathname || '/')) return 'workbench';
   const hash = loc.hash || '';
   if (
     hash === '#app' ||
@@ -70,6 +74,9 @@ export function App({
 } = {}) {
   const [remote, setRemote] = useState(viewer);
   const [surface, setSurface] = useState<AppSurface>(viewer ? 'workbench' : initialSurface);
+  const [visitedWorkbench, setVisitedWorkbench] = useState<boolean>(
+    () => viewer !== undefined || initialSurface === 'workbench',
+  );
   const theme = useBench((s) => s.theme);
   const themeMode = useBench((s) => s.themeMode);
   const uiTheme = useBench((s) => s.uiTheme);
@@ -88,24 +95,34 @@ export function App({
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => {
-      if (location.hash === '#app' || location.hash === '#workbench') {
+    const syncFromLocation = () => {
+      const next = resolveInitialSurface(location);
+      if (next === 'workbench') {
+        setVisitedWorkbench(true);
         resumeLocalWorkbench();
-        setSurface('workbench');
-      } else if (location.hash === '#home') {
-        setSurface('landing');
       }
+      setSurface(next);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, []);
 
   function openWorkbench(preferredTheme?: UiThemeId) {
     if (preferredTheme) setUiTheme(preferredTheme);
+    setVisitedWorkbench(true);
     setSurface('workbench');
     resumeLocalWorkbench();
     try {
-      if (location.hash !== '#app') history.pushState(null, '', '#app');
+      const targetUrl = getWorkbenchPath(location);
+      if (!isWorkbenchPath(location.pathname)) {
+        history.pushState({ surface: 'workbench' }, '', targetUrl);
+      } else if (location.hash === '#home') {
+        history.replaceState({ surface: 'workbench' }, '', targetUrl);
+      }
     } catch {
       /* Ignore opaque origin history restrictions */
     }
@@ -114,8 +131,9 @@ export function App({
   function openLanding() {
     setSurface('landing');
     try {
-      if (location.hash === '#app' || location.hash === '#workbench') {
-        history.pushState(null, '', location.pathname + location.search);
+      const targetUrl = getLandingPath(location);
+      if (isWorkbenchPath(location.pathname) || location.hash === '#app' || location.hash === '#workbench') {
+        history.pushState({ surface: 'landing' }, '', targetUrl);
       }
     } catch {
       /* Ignore opaque origin history restrictions */
@@ -142,7 +160,12 @@ export function App({
     );
   }
   if (surface === 'landing') {
-    return <ProductLandingPage onOpenWorkbench={openWorkbench} />;
+    return (
+      <ProductLandingPage
+        hasActiveWorkbench={visitedWorkbench}
+        onOpenWorkbench={openWorkbench}
+      />
+    );
   }
   return <LocalWorkbench onOpenLanding={openLanding} />;
 }

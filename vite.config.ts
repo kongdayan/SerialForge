@@ -11,6 +11,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     rollupOptions: {
+      input: {
+        main: 'index.html',
+        app: 'app/index.html',
+      },
       output: { manualChunks: { react: ['react', 'react-dom/client'] } },
     },
     target: 'es2022',

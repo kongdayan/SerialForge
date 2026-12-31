@@ -1,3 +1,5 @@
+import { siteTailcatAssetBaseUrl } from '../../lib/routes';
+
 export const OFFLINE_MESSAGE = '离线单文件版不包含 Tailcat 远程分享模块，请使用在线版打开或发起实时分享';
 export interface ListenerInfo {
   serverId: number;
@@ -56,7 +58,7 @@ export class BrowserTailcatWorkerBackend implements ITailcatTransportBackend {
       this.dispose();
       emit({ type: 'fatal', error: 'Tailcat 引擎运行异常' });
     };
-    return this.rpc<void>('init', { assetBaseUrl: new URL('./tailcat/', window.location.href).href });
+    return this.rpc<void>('init', { assetBaseUrl: siteTailcatAssetBaseUrl(window.location) });
   }
   private rpc<T>(type: string, args: object = {}): Promise<T> {
     if (this.disposed) return Promise.reject(Error('链路已关闭'));

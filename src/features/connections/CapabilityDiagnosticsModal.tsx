@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { useBench, sessionAt, useRefresh } from '../../stores/workbench';
 import { Modal } from '../Modal';
+import { siteCoiServiceWorkerPath } from '../../lib/routes';
 import { DialogBody } from '../../components/ui/dialog';
 import { Button } from '../../components/ui/button';
 
@@ -156,7 +157,7 @@ export function CapabilityDiagnosticsModal({ close }: { close: () => void }) {
                 if (!isolationIdle()) return;
                 setIsolation('注册中…');
                 try {
-                  await navigator.serviceWorker.register('./coi-serviceworker.js');
+                  await navigator.serviceWorker.register(siteCoiServiceWorkerPath(location));
                   setIsolation('已注册，请在会话空闲时手动刷新页面');
                 } catch (e) {
                   setIsolation(String(e));

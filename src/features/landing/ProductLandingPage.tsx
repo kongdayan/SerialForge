@@ -29,6 +29,7 @@ import {
   GITHUB_ISSUES_NEW_URL,
   buildFeedbackPayload,
 } from '../feedback/FeedbackModal';
+import { getWorkbenchPath, isPlainLeftClick, siteOfflineBundleHref } from '../../lib/routes';
 import { notify, setUiAppearance, setUiTheme, useBench } from '../../stores/workbench';
 import { uiThemes } from '../../themes/registry';
 import type { UiThemeId } from '../../themes/types';
@@ -291,8 +292,10 @@ function buildWavePath(phase: number, amp: number, freq: number, yCenter: number
 }
 
 export function ProductLandingPage({
+  hasActiveWorkbench = false,
   onOpenWorkbench,
 }: {
+  hasActiveWorkbench?: boolean;
   onOpenWorkbench: (preferredTheme?: UiThemeId) => void;
 }) {
   const theme = useBench((s) => s.theme);
@@ -339,11 +342,23 @@ export function ProductLandingPage({
   }, [customLog, demoHint]);
 
   const offlineHref =
-    typeof location !== 'undefined' && location.protocol === 'file:'
-      ? location.href
-      : import.meta.env.DEV
-        ? './dist/serialforge-offline.html'
-        : './serialforge-offline.html';
+    typeof location !== 'undefined' ? siteOfflineBundleHref(location) : './serialforge-offline.html';
+  const workbenchHref =
+    typeof location !== 'undefined' ? getWorkbenchPath(location) : './app/';
+  const themedWorkbenchHref =
+    typeof location !== 'undefined'
+      ? getWorkbenchPath(location, { uiTheme })
+      : `./app/?uiTheme=${uiTheme}`;
+
+  function handleLaunchClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    preferredTheme?: UiThemeId,
+  ) {
+    if (isPlainLeftClick(e)) {
+      e.preventDefault();
+      onOpenWorkbench(preferredTheme);
+    }
+  }
 
   const requestPayload = useMemo(() => {
     const wishLine = selectedWishes.length ? `期望特性标签：${selectedWishes.join('、')}\n\n` : '';
@@ -378,12 +393,16 @@ export function ProductLandingPage({
 
   return (
     <div className="sf-lp" data-testid="product-landing-page">
-      {runtimeState === 'connected' && (
+      {(runtimeState === 'connected' || hasActiveWorkbench) && (
         <div className="sf-lp-live-banner" role="status">
-          <span>后台串口会话保持连接中，收发与录波未中断</span>
-          <button type="button" onClick={() => onOpenWorkbench()}>
-            返回活动工作台
-          </button>
+          <span>
+            {runtimeState === 'connected'
+              ? '后台串口会话保持连接中，收发与录波未中断'
+              : '工作台已在当前标签页就绪'}
+          </span>
+          <a href={workbenchHref} onClick={(e) => handleLaunchClick(e)}>
+            返回工作台 (/app/) →
+          </a>
         </div>
       )}
 
@@ -451,13 +470,13 @@ export function ProductLandingPage({
               <span>GitHub</span>
             </a>
 
-            <button
-              type="button"
+            <a
+              href={workbenchHref}
               className="sf-lp-btn-primary sm"
-              onClick={() => onOpenWorkbench()}
+              onClick={(e) => handleLaunchClick(e)}
             >
               <span>打开工作台</span>
-            </button>
+            </a>
           </div>
         </div>
       </header>
@@ -481,14 +500,14 @@ export function ProductLandingPage({
           </p>
 
           <div className="sf-lp-cta-row">
-            <button
-              type="button"
+            <a
+              href={workbenchHref}
               className="sf-lp-btn-primary"
-              onClick={() => onOpenWorkbench()}
+              onClick={(e) => handleLaunchClick(e)}
             >
               <Terminal aria-hidden="true" />
               <span>立即启动在线工作台</span>
-            </button>
+            </a>
 
             <a
               href={offlineHref}
@@ -547,14 +566,14 @@ export function ProductLandingPage({
               })}
             </div>
 
-            <button
-              type="button"
+            <a
+              href={themedWorkbenchHref}
               className="sf-lp-btn-secondary sm"
-              onClick={() => onOpenWorkbench(uiTheme)}
+              onClick={(e) => handleLaunchClick(e, uiTheme)}
             >
               <span>以「{uiThemes.find((t) => t.id === uiTheme)?.shortLabel}」主题进入工作台</span>
               <ArrowUpRight aria-hidden="true" />
-            </button>
+            </a>
           </div>
 
           <div className="sf-lp-stage-frame">
@@ -587,13 +606,13 @@ export function ProductLandingPage({
                       <strong>8N1 · None</strong>
                     </div>
                   </div>
-                  <button
-                    type="button"
+                  <a
+                    href={themedWorkbenchHref}
                     className="sf-lp-mock-cta"
-                    onClick={() => onOpenWorkbench(uiTheme)}
+                    onClick={(e) => handleLaunchClick(e, uiTheme)}
                   >
                     在真实工作台中打开连接
-                  </button>
+                  </a>
                   <div className="sf-lp-mock-box">
                     <div className="sf-lp-mock-kv">
                       <span>RX 吞吐</span>
@@ -815,13 +834,13 @@ export function ProductLandingPage({
                   />
                   实时推导并经回放验证的测点 ({liveDemoAnalysis.candidates.filter((c) => c.checked).length} 项默认选中)
                 </strong>
-                <button
-                  type="button"
+                <a
+                  href={workbenchHref}
                   className="sf-lp-btn-primary sm"
-                  onClick={() => onOpenWorkbench()}
+                  onClick={(e) => handleLaunchClick(e)}
                 >
                   <span>进入工作台一键应用</span>
-                </button>
+                </a>
               </div>
 
               {liveDemoAnalysis.candidates.slice(0, 5).map(({ rule, stats, checked }) => (
@@ -1367,20 +1386,9 @@ export function ProductLandingPage({
             &amp; Open-Source Contributors · MIT License
           </div>
           <div className="flex flex-wrap gap-4">
-            <button
-              type="button"
-              style={{
-                border: 0,
-                background: 'none',
-                padding: 0,
-                color: 'inherit',
-                cursor: 'pointer',
-                font: 'inherit',
-              }}
-              onClick={() => onOpenWorkbench()}
-            >
-              启动在线工作台
-            </button>
+            <a href={workbenchHref} onClick={(e) => handleLaunchClick(e)}>
+              启动在线工作台 (/app/)
+            </a>
             <a href={offlineHref} download="serialforge-offline.html">
               下载离线版
             </a>

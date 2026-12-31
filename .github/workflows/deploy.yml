@@ -48,6 +48,7 @@ jobs:
 
       - name: Verify dual targets
         run: |
+          test -s dist/app/index.html
           test -s dist/tailcat/tailcat.wasm.gz
           test $(wc -c < dist/serialforge-offline.html) -lt 1048576
           test ! -e dist-single/tailcat
